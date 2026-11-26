@@ -16,6 +16,17 @@ kept separately.
   registered step; drivers `run.py` and `analyze.py`; target, fitted charges,
   80 flip sites, archived forward runs, the two archived reverse-sampler
   endpoints (`uniform_*.npz`) and `results.csv`. See its README for the run order.
+- `code/head_restoration/` — joint reverse diffusion (Sec. 4.1-4.4, Tables 1, 3-5):
+  mesh refinement (`adaptive.py`), 16-step corruption (`*/forward.py`), the
+  logistic / Gaussian / von Mises-Fisher reverse sampler (`*/reverse_model.py`),
+  benchmarks and logs for 5,120 faces (`fine/`) and 9,600 faces (`high400/`,
+  `high1000/`, with the published checkpoint `high1000/model.pkl`), fresh-sphere
+  sampling (`run_retrieval.py`), regional scoring and the `Joint_1000` movie and
+  frames (`film_revision.py`). The checkpoint is a Python pickle.
+- `code/full_scan/` — retrieval of overhangs on the measured surface (Sec. 4.5,
+  Table 2, Figs. 3-4): chart construction and registration (`atlas/*.py`),
+  corruption and reverse sampler (`atlas/run/`), scores, multilayer recall,
+  cross-sections and the full-scan movie.
 - `code/refined/` — regional radial errors on the 5,120- and 9,600-face meshes
   (`fine/`, `high400/`, `high1000/regions.csv`, the source of the joint-reversal
   rows of Table 3), mechanical release scores and the scan multi-intersection
@@ -27,9 +38,11 @@ kept separately.
 
 ## Status
 
-The training and sampling code of the joint reverse sampler (logistic link
-and von Mises-Fisher particle transitions, Sec. 4) is not yet in this
-repository and will be added. Only its archived endpoints are included.
+Not yet included: the reversal checks of Sec. 4.6 (common-mobility retraining,
+clean-support projection, training-bank prior, `Reverse_validation.png`,
+endpoint diversity, `Six_generated_heads.png`, charge-permutation control), the
+cropping script for `Registered_head_movie_stages.png`, and the timing runs of
+Table 5.
 
 ## License of the scan
 
