@@ -142,6 +142,11 @@ def facenames(ax, xy):
     ax.text(*(0.62 * xy[b] + 0.38 * cf), r"$f$", fontsize=15, color="#8a5a00", ha="center", va="center", zorder=9)
     ax.text(*(0.30 * xy[d] + 0.70 * cg), r"$f'$", fontsize=15, color="#1e6b3a", ha="center", va="center", zorder=9)
 facenames(ax, xy)
+lo = ax.get_xlim(), ax.get_ylim()
+ax.text(lo[0][0] + 0.02, lo[1][0] + 0.04,
+        r"vertex labels $a,b,c,d$ at $r_a,\ldots,r_d\in S^2$" "\n" r"faces $f=(a,b,c)$, $f'=(b,a,d)$" "\n"
+        r"$u_i\in S^2$: position of particle $i$ on the sphere",
+        fontsize=11, color="#333", bbox=dict(fc="white", ec="#bbb", pad=3), zorder=10)
 ax.set_title("A   Reference triangulation of $S^2$: vertices $r_v$, labels $u_i$", loc="left", fontsize=12)
 
 # ---------- (B) central projection, cross-section through O, r_a, r_b
@@ -170,7 +175,7 @@ ax.text(-0.95, 1.13, "unit sphere $S^2$", color="#666", fontsize=11)
 ax.annotate("flat reference\ntriangle", xy=0.3 * hit + 0.7 * pa, xytext=(0.40, 0.30),
             fontsize=11, color="#333", arrowprops=dict(arrowstyle="-", color="#777", lw=0.8))
 ax.set_xlim(-1.05, 1.05); ax.set_ylim(-0.15, 1.3)
-ax.set_title("B   Label $u_i$ projected from $O$ onto the reference face", loc="left", fontsize=12)
+ax.set_title("B   Ray along $u_i$ crosses the reference face at $u_i/s_i$", loc="left", fontsize=12)
 
 # ---------- (C) current membrane
 ax = fig.add_subplot(gs[1, 0])
@@ -190,7 +195,7 @@ zoom(ax, xy)
 facenames(ax, xy)
 lo = ax.get_xlim(), ax.get_ylim()
 ax.text(lo[0][0] + 0.02, lo[1][0] + 0.04,
-        r"columns of $T_f$: $X_b-X_a$, $X_c-X_a$" "\n" r"$x_i=\lambda_{ia}X_a+\lambda_{ib}X_b+\lambda_{ic}X_c$",
+        r"Jacobian $T_f=(X_b-X_a,\,X_c-X_a)$ (arrows)" "\n" r"$x_i=\lambda_{ia}X_a+\lambda_{ib}X_b+\lambda_{ic}X_c$",
         fontsize=11, color="#4b2a75", bbox=dict(fc="white", ec="#bbb", pad=3))
 ax.set_title(r"C   Current membrane in $\mathbb{R}^3$: positions $X_v$, $x_i$", loc="left", fontsize=12)
 
