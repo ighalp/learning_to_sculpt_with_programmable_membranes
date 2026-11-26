@@ -68,7 +68,7 @@ def deform(P):
 X = deform(R)
 
 # particles: weights (lambda_a, lambda_b, lambda_c) in f; (lambda_b, lambda_a, lambda_d) in f'
-W = {1: ((a, b, c), (0.50, 0.25, 0.25)), 2: ((a, b, c), (0.15, 0.25, 0.60)), 3: ((b, a, d), (0.35, 0.40, 0.25))}
+W = {1: ((a, b, c), (0.55, 0.15, 0.30)), 2: ((a, b, c), (0.15, 0.25, 0.60)), 3: ((b, a, d), (0.35, 0.40, 0.25))}
 PCOL = {1: "#c0392b", 2: "#1f6fb5", 3: "#2e8b57"}
 FCOL, FCOL2 = "#f6d7a7", "#cfe8d5"
 
