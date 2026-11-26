@@ -11,3 +11,6 @@ movies/Scanned_head_charge_learning_and_retrieval.mp4
 movies/Geometric_1000.mp4
 movies/Improved_smooth_head_retrieval.mp4
 movies/Joint_head_retrieval.mp4
+code/hebbian_equilibrium/libfbp.dylib
+code/hebbian_equilibrium/check_pg.npy
+code/hebbian_equilibrium/feasible_*.npz
