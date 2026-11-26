@@ -27,6 +27,14 @@ kept separately.
   Table 2, Figs. 3-4): chart construction and registration (`atlas/*.py`),
   corruption and reverse sampler (`atlas/run/`), scores, multilayer recall,
   cross-sections and the full-scan movie.
+- `code/corrected_reversal/` — reversal checks of Sec. 4.6 on the
+  patch-registered head (Figs. 6-7): corrected solver with common mobilities
+  and clean-support projection (`solver/`), training-bank prior, validation
+  (`validate.py`, `corrected.csv`, `original.csv`), surface scores, diversity
+  and charge-permutation controls, and the six-draw figure (`six_heads.py`).
+- `code/figure_table5/` — `Registered_head_movie_stages.png` (`hfig.py`), the
+  synchronized movie cut (`hsync.py`) and the Table 5 timings (`hclock.py`,
+  `hrclock.py`, `hclock.log`).
 - `code/refined/` — regional radial errors on the 5,120- and 9,600-face meshes
   (`fine/`, `high400/`, `high1000/regions.csv`, the source of the joint-reversal
   rows of Table 3), mechanical release scores and the scan multi-intersection
@@ -38,11 +46,7 @@ kept separately.
 
 ## Status
 
-Not yet included: the reversal checks of Sec. 4.6 (common-mobility retraining,
-clean-support projection, training-bank prior, `Reverse_validation.png`,
-endpoint diversity, `Six_generated_heads.png`, charge-permutation control), the
-cropping script for `Registered_head_movie_stages.png`, and the timing runs of
-Table 5.
+All code behind the manuscript's figures and tables is included.
 
 ## License of the scan
 

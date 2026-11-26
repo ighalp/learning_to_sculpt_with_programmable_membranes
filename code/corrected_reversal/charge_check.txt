@@ -1,0 +1,2 @@
+permuted {'X': np.float64(0.0), 'u': np.float64(0.0), 'e': np.float64(0.0)}
+zero {'X': np.float64(0.0), 'u': np.float64(0.0), 'e': np.float64(0.0)}
