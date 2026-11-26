@@ -1,0 +1,490 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,graphicx,booktabs,hyperref}
+\hypersetup{hidelinks}
+\setcounter{tocdepth}{1}
+\newcommand{\dd}{\mathrm d}
+\newcommand{\sig}{\boldsymbol\sigma}
+\newcommand{\qq}{\mathbf q}
+\newcommand{\mm}{\mathbf m}
+\newcommand{\XX}{\mathbf X}
+\newcommand{\tht}{\Theta}
+\title{Learning to Sculpt with Hebbian Diffusion on Membranes}
+\author{Igor Halperin\thanks{Opinions expressed here are author’s only, and not of his employer. All calculations, numerical analysis, and manuscript preparation were performed by GPT-6 Astra and Claude Opus 5.5 working as AI assistants under author’s supervision. All remaining errors are my own. Python and C++ code for the simulations, figures and movies used in this paper is available at \url{https://github.com/ighalp/hebbian_diffusion_for_sculpting}.}\\\small\href{mailto:ighalp@gmail.com}{ighalp@gmail.com}}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+We propose a version of Hebbian learning for mobile neurons that diffuse on a flexible, closed membrane. We call this method “learning to sculpt” because it encodes a given surface, such as a scanned human head, in a generative process that couples neural diffusion to membrane deformation. Each neuron is represented by a particle carrying a fitted feature vector. The scalar product of two such vectors sets the strength of their Hebbian interaction. As the particles migrate, their interactions exert forces on the membrane, and its changing geometry alters the distances over which they interact. We use the target geometry, the prepared particle distribution and the fitted features to construct two ways to retrieve the surface from a spherical membrane. The first uses forward Langevin dynamics with a stationary potential that guides the membrane geometry and particle distribution toward their stored values. The second extends generative diffusion to the coupled system. We progressively corrupt the prepared head and learn the backward transitions of particle positions, membrane vertices and mesh links. Both methods recover recognizable facial relief. Independent draws from the learned reverse process produce small variations around the same head. The forward method requires less storage, while the trained reverse sampler generates each sculpture more quickly.
+\end{abstract}
+\tableofcontents
+\newpage
+\section{Introduction}
+Hebbian learning starts from a local idea: repeated participation of one neuron in activating another strengthens their connection~\cite{hebb}. A simple mathematical implementation stores correlations. If $\xi_i^\mu$ is the activity of neuron $i$ during presentation of pattern $\mu$, the increment to the weight of a connected pair is proportional to $\xi_i^\mu\xi_j^\mu$. The network architecture specifies which pairs can learn. For units fixed on a lattice one can update only nearest-neighbor bonds, or allow longer-range connections whose strength also depends on site separation. The best-known example of Hebbian associative memory is the Hopfield model~\cite{hopfield,ags}. In its fully connected form the sites need no spatial coordinates: every distinct pair stores the weight $w_{ij}=N^{-1}\sum_{\mu=1}^P\xi_i^\mu\xi_j^\mu$ for $P$ binary patterns on $N$ units. During recall the weights stay fixed. Starting from a partial or corrupted cue, each unit updates its activity in the field of the others. For symmetric weights, asynchronous updates lower or preserve the network energy, allowing a cue within a stored pattern's basin of attraction to recover that pattern. Dense associative memories and modern Hopfield networks extend this construction by making the energy a nonlinear function of the overlaps between the current state and the stored patterns. A strong match can then contribute disproportionately to the retrieval dynamics~\cite{krotovtutorial}. This connects recall to generative diffusion. For a finite set of patterns corrupted by Gaussian noise, the ideal denoiser estimates the clean pattern by averaging the stored patterns with weights set by their likelihood given the noisy cue. Ambrogioni shows how the corresponding energy approaches a modern Hopfield energy in the low-noise limit~\cite{ambrogioni}. In these accounts of image generation and associative recall, diffusion acts on the numerical representation of an image or an activity pattern. No physical particles move.
+
+We propose a version of Hebbian learning in which the neurons themselves can migrate. In our simulations diffusion represents a physical process: thermal fluctuations move individual particles along a flexible, closed 2D membrane embedded in 3D space. Their positions determine the interaction forces on the membrane, and the evolving surface determines the distances over which they interact. We call the task “learning to sculpt” because the network encodes a target surface in a stochastic process that shapes a fresh membrane. In Hopfield recall the pattern is read from the final activities of the neurons. Here it is read from the surface formed by the moving membrane vertices. Each of the $N$ particles, labeled by $i$, carries its own set of features, organized into a real-valued $P$-dimensional array $q_i=(q_i^1,\ldots,q_i^P)$, with $P=3$ in our experiments. We interpret $q_i$ as a vector-valued charge in an internal feature space. Its components are fitted during preparation and held fixed during retrieval. There is a physical precedent in the two-component plasma on a sphere studied by Herland et al.: one particle species carries charges of both types and the other carries only the second type, so the pair interaction sums the contributions from the two charge types~\cite{herland}. Gelman, Shuryak and Zahed likewise use the scalar product of internal charge vectors to set the strength and sign of a pair interaction in a classical color plasma~\cite{gelman}. In our model that scalar product gives the Hebbian coupling $\phi_{ij}=(J/N)\,q_i\cdot q_j$ with interaction scale $J$. For the linear intrinsic law the pair energy is $\phi_{ij}d_g(u_i,u_j)$, where $d_g$ is the geodesic distance on the current membrane. A pair with positive coupling can lower its energy through particle motion or through a deformation that shortens the connecting path. Two observations motivate this choice: neurons migrate during mammalian forebrain development~\cite{marin}, and neural wiring carries material and metabolic costs that depend on its length~\cite{bullmore}. A cost per unit length along a surface connection motivates the linear distance law. The geodesic represents an idealized shortest route; anatomical connections can branch or pass through the underlying tissue.
+
+Consider the ridge of the nose on a scanned head. The scan locates that ridge in 3D space, but it provides neither the positions of particles on it nor the interactions that would help sustain its curvature. We register a triangulated membrane to the head, prepare a particle distribution on that surface, and fit the three components of each particle's charge to reduce the residual mechanical forces on both particles and vertices. The target geometry, particle distribution and fitted charges together constitute the memory of this sculpture. Retrieval begins with a spherical membrane bearing dispersed particles. Their migration redistributes the load on the surface, causing patches to stretch or bend. The changing geometry in turn alters the distances over which the particles interact. We ask how the two retrieval rules developed below can use this coupled system to recover the facial relief of the prepared head.
+
+Models of neurogenesis and cortical development give a biological rationale for coupling motion to geometry. Wakita et al. modeled the chain migration of newly generated neuroblasts through an astrocytic environment that the migrating cells themselves remodel~\cite{wakita2025}. At the tissue scale, Verner and Garikipati coupled neuronal proliferation and migration to growth and folding of a cortical shell~\cite{verner2017}. These studies motivate a specific ingredient of our model: cells can move through a substrate whose geometry responds to them. Our simulations keep particle number fixed and represent this feedback through a Hebbian pair energy. The scan supplies the target for learning in our computational experiment.
+
+Two companion papers examine what spatial order these interactions produce without an externally supplied target. The diffusive Hopfield study treats quenched Hebbian couplings and finds opposing particle clusters on lemon-shaped membranes, as well as ordered feature textures~\cite{randomcomp}. The frustrated Brownian particle and field study treats Gaussian random pair couplings and examines breathing spheres and membrane folding~\cite{f2m}. The present experiments supply the target geometry externally and use the scan to evaluate its reconstruction.
+
+Earlier work gives two points of comparison. Weber, Maia and Kutz used Hopfield-like attractors to recall grayscale face images from noisy cues~\cite{weberface}. Watkins et al. used an approximation to continuous Hopfield memory to combine depth views for 3D shape completion~\cite{watkinsmvp}. Our observable is the embedding of a moving membrane, and the particle positions and mesh connectivity evolve along with it. A second connection is to diffusion models for image generation, which learn to undo successive stages of a specified corruption process~\cite{sohlnoneq,hoimage,songscore}. Related constructions generate 3D point clouds~\cite{luohu} and polygonal meshes~\cite{polydiff}, and edit facial meshes~\cite{shapefusion}.
+
+Section~\ref{sec:model} formulates the joint dynamics on a triangulated membrane. We use it first as a physical retrieval rule (Section~\ref{sec:guidedhead}). A stationary potential stores the registered radii and the prepared particle distribution. At every forward Langevin step, particles move under their interactions and the guide, their forces load the membrane, and the updated metric changes subsequent intrinsic distances. This procedure sculpts the head along a new thermal trajectory.
+
+Section~\ref{sec:jointreverse} uses the coupled system to construct a generative diffusion model. During corruption the charged particles diffuse and contribute to membrane stretching and bending, while prescribed contraction, added noise and link updates progressively erase the head. The analogue of a noisy image at a given stage is the entire configuration of particles, vertices and mesh links. From successive pairs of such configurations, we learn a conditional distribution for the preceding joint state. Drawing from these distributions in reverse order generates a sculpture from a spherical start, with a separate realization for each noise history.
+
+Both methods recovered facial relief on the same 9,600-face benchmark. After 48 forward updates the mean radial error reached 0.00494 reference radii, comparable to the prepared mesh's own error of 0.00495. The learned reversal reached 0.00592 in 16 stages and produced slightly different surfaces across repeated draws. The comparison reveals a practical choice: the forward method stores a compact spatial guide and evaluates the physical forces throughout recall, while the reverse method uses a larger fitted model to generate each new realization quickly.
+
+\section{Diffusive Hebbian interactions on a triangulated membrane}\label{sec:model}
+A stored feature travels with a particle as the particle diffuses. A mesh vertex, in contrast, describes the geometry on which that diffusion occurs. We first define these two sets of coordinates, then give their common energy, their thermal equations of motion, and the stochastic rule for changing the triangulation. The two retrieval experiments use this mechanical system in different ways.
+
+\subsection{State space and the position of a particle}
+Let $e$ specify the edges and consistently oriented faces of a closed mesh of spherical topology, with $N_v$ labeled vertices. Each edge belongs to two faces. Euler's relation and the triangular face count give $N_f=2N_v-4$ faces and $3N_v-6$ edges. In the matched experiments $N_v=4802$ and $N_f=9600$. The unit vectors $r_v$ define a reference triangulation of the sphere. The vectors $X_v(t)\in\mathbb R^3$ give its current embedding. Particle $i$ has a material location $u_i$ on the reference sphere, specified by two independent coordinates. At fixed connectivity the continuous state $z=(u_1,\ldots,u_N,X_1,\ldots,X_{N_v})$ has $2N+3N_v$ components in local coordinates. The full state is $(z,e)$.
+
+In the face $f_i$ containing $u_i$, let $\lambda_{im}$ be its barycentric weights for vertices $v_1,v_2,v_3$. Taking $\lambda_i^1=\lambda_{i2}$, $\lambda_i^2=\lambda_{i3}$ as local coordinates gives the physical position and face metric
+\begin{align}
+ x_i&=X_f(\lambda_i)=\sum_{m=1}^3\lambda_{im} X_{v_m},\qquad \lambda_{i1}=1-\lambda_{i2}-\lambda_{i3},\label{headbary}\\
+ T_f&=(X_{v_2}-X_{v_1},X_{v_3}-X_{v_1}),\qquad
+ g_f=T_f^{\mathsf T}T_f,\qquad \dd A=\sqrt{\det g_f}\,\dd^2\lambda .\label{headatlas}
+\end{align}
+The reference simplex is fixed while its image moves, as in an evolving-surface finite element description~\cite{dziuksurface}. At fixed weights, motion of the three vertices carries the particle. At fixed vertices, a change of weights describes motion relative to the membrane. These contributions together determine the observed trajectory $x_i(t)$. Neighboring faces agree on their common edge; their tangent planes can differ.
+
+\subsection{Discrete energy and its two mechanical forces}
+For an oriented face $f=(a,b,c)$ define its area $A_f$, the total area $A$, the barycentric dual area $A_v$ at vertex $v$, and the enclosed volume $V$ by
+\begin{equation}
+ A_f=\tfrac12|(X_b-X_a)\times(X_c-X_a)|,\quad A=\sum_f A_f,\quad
+ A_v=\tfrac13\sum_{f\ni v} A_f,\quad V=\tfrac16\sum_{(a,b,c)}X_a\cdot(X_b\times X_c).
+\end{equation}
+The volume has the enclosed-volume interpretation for an embedded outward-oriented mesh. In the discrete Steiner curvature prescription, an edge $\epsilon$ of length $l_\epsilon$ contributes its signed exterior dihedral angle $\vartheta_\epsilon$ (zero for coplanar faces). The integrated mean curvature assigned to vertex $v$ and the bending energy with bending rigidity $\kappa$ at zero spontaneous curvature are
+\begin{equation}
+ I_v=\tfrac14\sum_{\epsilon\ni v}l_\epsilon\vartheta_\epsilon,\qquad
+ E_{\rm bend}=2\kappa\sum_v I_v^2/A_v .
+\end{equation}
+Thus $I_v/A_v$ approximates mean curvature, and squaring it penalizes bending even at fixed total area. In unit reference-radius coordinates set $\hat a=A/(4\pi)$ and $\hat v=V/(4\pi/3)$. Up to a constant, the membrane and gas energy is
+\begin{equation}
+ E_s=E_{\rm bend}+\tfrac12 k_A(\hat a-1)^2+\sigma(\hat a-1)
+ +p_{\rm in}\frac{\hat v^{1-\gamma}-1}{\gamma-1}+p_{\rm out}(\hat v-1)+\tfrac12 k_V(\hat v-1)^2+E_{\rm mesh}.
+\end{equation}
+The area and volume stiffnesses are $k_A,k_V$, the tension parameter is $\sigma$, and $p_{\rm in},p_{\rm out}$ set the gas and exterior loads. Differentiation with respect to $\hat v$ gives the outward generalized load $p_{\rm in}\hat v^{-\gamma}-p_{\rm out}-k_V(\hat v-1)$. The matched simulations use the adiabatic exponent $\gamma=5/3$. The mesh regularizer $E_{\rm mesh}$ adds a quadratic cost for each bond length outside $[l_{\min},l_{\max}]$ and each nonbonded vertex separation below $l_{\min}$. Each contribution is half the mesh stiffness times the squared violation in units of $l_{\min}$. The matched runs use $(l_{\min},l_{\max})=(0.035,0.095)$ and unit mesh stiffness.
+
+Particle $i$ carries a fitted feature vector $q_i\in\mathbb R^3$, and the $N\times3$ charge matrix $Q$ has the $q_i$ as its rows. With $J$ the interaction scale, the common energy and Hebbian weights are
+\begin{equation}
+ E_Q(z,e)=E_s(X,e)+\sum_{i<j}\phi_{ij}\psi_e(u_i,u_j;X),\qquad
+ \phi_{ij}=\tfrac{J}{N}q_i\cdot q_j .\label{revenergy}
+\end{equation}
+The $q_i$ remain frozen throughout retrieval. A global rotation of all features preserves the weights, and the Gram matrix before removal of its diagonal has rank at most three. All particle pairs interact irrespective of mesh adjacency. For the forward retrieval the pair kernel $\psi_e$ is the intrinsic distance in reference-radius units, approximated by within-face endpoint segments and a shortest mesh-edge path. The charge calibration also tests squared intrinsic distance divided by $\pi$. The archived thermal corruption trajectories used to train reversal use the squared chord $|x_i-x_j|^2$. Differentiating the same pair energy in $u_i$ gives a tangential particle force. Differentiating it in $X_v$ at fixed material positions gives a membrane load: the vertices carry the endpoints, and for an intrinsic kernel they also change the length of the intervening path.
+
+\subsection{Joint overdamped Langevin dynamics at fixed connectivity}
+Write $E$ for the energy active in the thermal step: $E_Q$ during physical corruption, or $E_Q$ plus the retrieval potential of Section~\ref{sec:guidedhead}. The measure is Cartesian for vertices and physical area for each particle. In a common material chart let $\mathcal J_i$ be physical area per unit coordinate area at $u_i$ and $w_e=\prod_i \mathcal J_i$. In face coordinates $\mathcal J_i=\sqrt{\det g_{f_i}}=2A_{f_i}$. The equilibrium density relative to coordinate volume is proportional to $w_e\exp(-E/\Theta)$, with bath energy $\Theta=k_{\rm B}T$. The reversible mobility $M$ and noise amplitude $B$ give the It\^o equation
+\begin{equation}
+ \dd z^A=\big[-M^{AB}\partial_B E+\Theta w_e^{-1}\partial_B(w_e M^{AB})\big]\dd t+
+ B^{A\alpha}\dd W_\alpha,\qquad BB^{\mathsf T}=2\Theta M .\label{ito}
+\end{equation}
+The component indices $A,B$ run over particles and vertices. Repeated indices are summed, and the $W_\alpha$ are independent Wiener processes. The second drift follows by setting the equilibrium probability current to zero. With particle mobility $\mu_p g_f^{-1}$ and isotropic vertex mobility $\mu_v$ fixed from the initial dual area, the two blocks of Eq.~\eqref{ito} take the explicit form
+\begin{align}
+ \dd\lambda_i^a&=-\mu_p g_f^{ab}\partial_{\lambda_i^b}E\,\dd t
+ +\sqrt{2\Theta\mu_p}\,(g_f^{-1/2})^{a}{}_{b}\,\dd W_i^b,\label{eq:faceparticle}\\
+ \dd X_v&=\mu_v\left[-\nabla_{X_v}E+
+ \Theta\sum_{f\ni v}n_f\nabla_{X_v}\log A_f\right]\dd t
+ +\sqrt{2\Theta\mu_v}\,\dd W_v .\label{eq:facevertex}
+\end{align}
+Here $g_f^{ab}$ denotes the inverse metric, $n_f$ counts particles on face $f$, and $W_v$ is a 3D Wiener process independent of the particle noise. Inside a flat face the metric is constant in $\lambda$, which removes the coordinate drift from Eq.~\eqref{eq:faceparticle}. The vertex drift retains the area term because moving a vertex changes the area available to every particle on the incident faces.
+
+The following construction specifies every matter force in Eqs.~\eqref{eq:faceparticle} and~\eqref{eq:facevertex}. Orient the discrete shortest route for pair $(i,j)$ from $x_i$ to $x_j$ and denote its successive points by $x_{ij,0}=x_i,x_{ij,1},\ldots,x_{ij,m_{ij}}=x_j$. Interior route points are mesh vertices. Put $\tau_h=(x_{ij,h+1}-x_{ij,h})/|x_{ij,h+1}-x_{ij,h}|$ along each nonzero segment. If $d_{ij}$ is the sum of the segment lengths and $\psi_e=\Phi(d_{ij})$, then the first variation on the selected route is
+\begin{equation}
+ \delta E_{ij}=\phi_{ij}\Phi'(d_{ij})
+ \left[-\tau_0\cdot\delta x_i+\tau_{m_{ij}-1}\cdot\delta x_j
+ +\sum_{h=1}^{m_{ij}-1}(\tau_{h-1}-\tau_h)\cdot\delta x_{ij,h}\right].
+ \label{eq:routeforces}
+\end{equation}
+This follows by differentiating the length of each segment and collecting the terms at its ends. For the linear law $\Phi'=1$. At a tie the discretization differentiates the selected shortest route. At a zero-length segment the implementation omits its directional derivative. For the squared chord law used in corruption the corresponding variation is $2\phi_{ij}(x_i-x_j)\cdot(\delta x_i-\delta x_j)$.
+
+Let $G_i$ be the sum of the coefficients of $\delta x_i$ from all pairs and from any particle guide. Let $C_v$ sum the interior-route coefficients of $\delta X_v$ in Eq.~\eqref{eq:routeforces}. For the chord law $C_v=0$. For the particle guide of Eq.~\eqref{eq:distributionpotential}, projection axis $\omega_\ell$ assigns particle $i$ a rank $r(i,\ell)$ in the current cloud. Its addition to $G_i$ is $(k_p/L)\sum_\ell [\omega_\ell\cdot x_i-\varsigma_{\ell,r(i,\ell)}(Y_*)]\omega_\ell$, where $\varsigma_{\ell,r}(Y_*)$ is the stored target coordinate of that rank. Set this contribution and the registered vertex potential $U_{\rm reg}$ of Eq.~\eqref{eq:registeredguide} to zero during thermal corruption. Writing $\lambda_{iv}=0$ off the particle's face, the chain rule now gives
+\begin{align}
+ \partial_{\lambda_i} E &=T_{f_i}^{\mathsf T}G_i,\qquad
+ \nabla_{X_v}E=\nabla_{X_v}(E_s+U_{\rm reg})+C_v+\sum_i\lambda_{iv}G_i .
+ \label{eq:assembledforces}
+\end{align}
+Indeed $\delta x_i=T_{f_i}\delta\lambda_i+\sum_v\lambda_{iv}\delta X_v$ within a face. The particle therefore follows the tangential force, while the carrier vertices share its endpoint load and the vertices along the path carry its change of direction. The geometric derivatives of $E_s$ act on the current triangle areas, volume, edge lengths and dihedral angles defined above. For an oriented face $(a,b,c)$ with outward unit normal $n$, for example, $\nabla_{X_a} A_f=(X_b-X_c)\times n/2$. This same derivative appears in the thermal area force in Eq.~\eqref{eq:facevertex}.
+
+The mobility blocks are $M_{ii}=\mu_p g_{f_i}^{-1}$ and $M_{vv}=\mu_v\mathbf 1_3$, with $\mu_v=\mu_s/A_v(0)$ fixed at initialization by the membrane mobility prefactor $\mu_s$ and the initial dual area. All off-diagonal blocks vanish. Independent noise in these coordinates is compatible with strong coupling in the drifts. Given the initial state, frozen charges, guide data and bath parameters, the current state determines the paths, metric, face counts and both loads. After a move or a flip the solver recomputes them. This closes the finite-particle evolution for each realization. The companion analysis~\cite{randomcomp} treats the separate question of a continuum description resolved in particle features.
+
+One check on the coupling is the probability current at fixed links. If $p$ denotes density relative to coordinate volume, Eq.~\eqref{ito} gives
+\begin{equation}
+ j^A=-M^{AB}\big[p\,\partial_B E+\Theta w_e\partial_B(p/w_e)\big],
+ \qquad \partial_t p=-\partial_A j^A .
+\end{equation}
+Substitution of $p\propto w_e\exp(-E/\Theta)$ makes both particle and vertex currents vanish. This local balance checks the continuous thermal equations. The finite-step integrator introduces discretization error, and the prescribed corruption and its learned reversal in Section~\ref{sec:jointreverse} are separate, time-dependent transitions.
+
+In a thermal step of duration $\Delta t$, the solver evaluates particle and vertex forces on the same initial state. A particle receives its tangential drift times $\Delta t$ and tangent-plane Gaussian noise with variance $2\mu_p\Theta\Delta t$ per tangent component. The solver walks this displacement across the mesh, rotating any remaining displacement into the adjacent tangent plane when an edge is crossed. The new material position moves with the updated embedding. The ordinary thermal vertex step uses Eq.~\eqref{eq:facevertex} with Gaussian increments. For the stiff registered guide the radial component is instead integrated exactly with the other forces held fixed over the step, as specified in Eq.~\eqref{eq:registeredstep}.
+
+\subsection{Dynamic triangulation and the finite-step transition law}
+A fluid triangulation can change neighbors by replacing a diagonal shared by two faces, following the dynamic-triangulation approach of Gompper and Kroll~\cite{gk}. A proposal $(a,b)\to(c,d)$ preserves the vertex positions and particle reference directions. It replaces two triangles, relocates each affected particle in the reference chart and recomputes its barycentric weights. Even at fixed reference direction its interpolated physical position can change on a noncoplanar quadrilateral. The number of vertices, topology, particle labels and Hebbian weights are preserved.
+
+The matched runs restrict connectivity to 80 disjoint reference quadrilaterals. Each update selects eight distinct sites uniformly and tries their flips in succession. An existing replacement edge, an inadmissible reference quadrilateral or a failed geometry check excludes the trial. For an admissible symmetric proposal let $\Delta$ denote candidate minus current value. The code uses two successive Metropolis tests with combined acceptance probability
+\begin{equation}
+ \mathcal A=\min\{1,(w_{e'}/w_e)\exp(-\Delta E_s/\Theta)\}
+          \min\{1,\exp(-\Delta E_{\rm mat}/\Theta)\}.
+\end{equation}
+Here $E_{\rm mat}$ includes the pair energy and any active particle-distribution penalty. The registered vertex guide is constant during a flip. Both weights must be evaluated in the same reference coordinates: when particle faces change one must include the Jacobian from the reference direction to the new face coordinates. The product above divided by the reverse acceptance gives the Gibbs weight ratio. Factorization allows an unfavorable geometric trial to be discarded before recomputing all pair energies. Restricting the flip sites restricts the ensemble of triangulations sampled.
+
+If $\mathcal D_e(z,\dd z')$ denotes the continuous update and $\mathcal F_{z'}(e,e')$ the probability of ending with links $e'$ after the flip trials, one step of forward retrieval has law
+\begin{equation}
+ K((z,e),\dd z',e')=\mathcal D_e(z,\dd z')\,\mathcal F_{z'}(e,e').
+\end{equation}
+Rejected trials contribute to the probability of retaining the current links. This kernel defines a diffusion coupled to discrete connectivity changes. Section~\ref{sec:jointreverse} inserts prescribed spherical contraction and additional noise between the physical update and the flips. Its learned transition reverses that complete corruption step.
+\section{Head retrieval by distribution-guided Langevin dynamics}\label{sec:guidedhead}
+Can a spherical fluid membrane recover the facial relief of a scanned head under a time-independent force? We use the neck-cropped Lee Perry-Smith scan (Infinite-Realities, CC BY 3.0)~\cite{perryscan}. Our forward experiment stores the head in a common spatial frame. A registered target radius for each membrane vertex supplies the local shape information, while an empirical particle distribution guides the motion of the interacting particles. We infer the charges once and hold them fixed during retrieval. Section~\ref{sec:jointreverse} tests a different memory of the same head, learned from trajectories that progressively erase its features.
+
+\subsection{Preparing the target and fitting the charges}
+We first calibrate the charges on a 1,280-face preparation with $N=1000$ particles. We transfer the linear-geodesic fit by particle label to the 9,600-face retrieval mesh. The material coordinates of the prepared particles are held fixed during the intrinsic charge fits. We fit a separate $Q$ for each kernel, $d_g$ and $d_g^2/\pi$, with distances in reference-radius units. The discrete distance uses within-face segments at the two endpoints and a shortest path along mesh edges between them. Particles in the same triangle use the direct segment. We choose the charges to reduce the residual forces at the prepared configuration by minimizing
+\begin{equation}
+ \mathcal L_{\rm force}=
+ \frac{1}{2F_b^2}\left(
+ \frac{1}{N_v}\sum_v\lVert F_v\rVert^2+
+ \frac{1}{N}\sum_i\lVert F_i^{\parallel}\rVert^2\right)
+ +\frac{c_q}{2N}\sum_i\lVert q_i\rVert^2 .
+ \label{eq:headforceobjective}
+\end{equation}
+The first sum measures the residual load on the prepared membrane. For each of its $N_v$ vertices, $F_v$ is the deterministic vertex drift divided by its mobility, including the load from the charged particles. A small first term means that the particle load approximately balances the other vertex forces at the prescribed shape. The second sum measures the tendency of the $N$ particles to slide along that surface: $F_i^{\parallel}$ is the pair force on particle $i$ projected onto its face's tangent plane. Balancing the vertices alone can leave large tangential forces on the particles. We average the two squared residuals separately so that their relative weight does not depend simply on the counts of particles and vertices. The common force scale $F_b$ is the root-mean-square vertex load at the same preparation with the pair couplings set to zero. Dividing by $F_b^2$ makes the two residuals dimensionless.
+
+The last term is quadratic regularization of the inverse fit. Here $q_i$ is the centered, three-component charge of particle $i$, so $\sum_i\lVert q_i\rVert^2/N$ is the mean squared charge magnitude. We set the dimensionless fitting weight $c_q=0.01$ for both intrinsic laws. If two charge assignments balance the forces equally well, the fit favors the one with the smaller mean squared magnitude. Increasing $c_q$ gives more weight to small charges and can leave larger residual forces. The penalty preserves rotations of the internal charge axes. It acts only while inferring $Q$: once the charges are frozen, it is constant in the particle and vertex coordinates and contributes no retrieval force. The spatial mismatch potential introduced below does exert such a force because it changes as particles and vertices move.
+
+Both bounded fits reached the 80-iteration cap. The final RMS vertex and particle residuals in units of $F_b$ were $(0.817,0.120)$ for the linear kernel and $(0.774,0.122)$ for the quadratic kernel. Thus the charge fit supplies a physical drift at the prepared configuration with a measurable residual force. Retrieval also uses the following spatial memory.
+
+\subsection{The stationary retrieval potential}\label{sec:distributionrecall}
+Let $r_v$ be the unit direction of vertex $v$ on the registered reference sphere. With $X_{*,v}$ the position of vertex $v$ on the prepared head, we store the projected vertex radius $r_v\cdot X_{*,v}$ and the cloud $Y_*$ of physical particle positions. Registration assigns the same reference direction to a vertex throughout the run, including after a link flip. It fixes the pose in which the facial features are recalled. The particle comparison is unlabeled.
+
+For a cloud $Y$ of $N$ points, project the points onto a unit axis $\omega_\ell$ and denote the resulting scalar coordinates in increasing order by $\varsigma_{\ell,r}(Y)$, $1\leq r\leq N$. With the same $L=32$ fixed axes for target and evolving clouds, define
+\begin{equation}
+ D_L^2(Y,Y_*)=\frac{1}{LN}\sum_{\ell=1}^{L}\sum_{r=1}^{N}
+ [\varsigma_{\ell,r}(Y)-\varsigma_{\ell,r}(Y_*)]^2 .
+ \label{eq:slicedhead}
+\end{equation}
+Pairing sorted coordinates gives the quadratic transport cost along one axis. For the current particle cloud $Y=(x_1,\ldots,x_N)$ we average that cost over the axes. The full retrieval energy is
+\begin{equation}
+ E_{\rm recall}(z,e)=E_Q(z,e)+\tfrac12 k_p N D_L^2(Y,Y_*)+U_{\rm reg}(X),\qquad k_p=20 .
+ \label{eq:distributionpotential}
+\end{equation}
+Here $E_Q$ includes membrane mechanics, gas and the intrinsic particle interactions. Away from rank ties, each projected particle receives a force proportional to its signed displacement from the target coordinate of the same rank. Its tangential component drives motion on the face, and its barycentric weights transmit the load to the vertices.
+
+For the membrane let $\rho_v=r_v\cdot(X_v-X_{*,v})$ be the error in registered radius. We measure the radial load $\Lambda_{*,v}$ once on the prepared head by projecting the vertex drift, divided by its mobility, onto $r_v$. This includes the mechanical load from the particles and the thermal measure drift. With registration stiffness $k_r$ and compensation factor $\chi$ we use
+\begin{equation}
+ U_{\rm reg}(X)=\sum_{v=1}^{N_v}\left(\frac{k_r}{2}\rho_v^2+\chi\Lambda_{*,v}\rho_v\right),\qquad
+ -\frac{\partial U_{\rm reg}}{\partial\rho_v}=-k_r\rho_v-\chi\Lambda_{*,v}.
+ \label{eq:registeredguide}
+\end{equation}
+With $\chi=0$ each registered radius has a harmonic restoring force. With $\chi=1$ the extra constant force cancels the radial drift at the prepared joint configuration. After particles move or links flip, the current mechanical load can differ from the stored load. Tangential vertex displacements and particle coordinates have no individual target springs.
+
+The retrieval potential also fixes the probability distribution that drives the dynamics. There are two levels of description here. The stored radii and particle projections describe a single prepared head. The Langevin process evolves a whole configuration: write $z=(u,X)$ for the particle coordinates and vertex positions, and $e$ for the current triangulation. Let $U_*(z,e)=E_{\rm recall}-E_Q$ denote the sum of the two mismatch penalties in Eq.~\eqref{eq:distributionpotential}. At the bath energy $\Theta$, this energy specifies a statistical weight for each joint configuration. With configurational measure $w_e(z)\,\dd z$ and counting measure over $e$, the corresponding Gibbs density per unit chart volume is
+\begin{equation}
+ \pi_*(z,e)=Z_*^{-1}w_e(z)\exp[-(E_Q(z,e)+U_*(z,e))/\Theta].
+ \label{eq:guidedgibbs}
+\end{equation}
+Here $Z_*$ normalizes the density on the admissible configurations, assuming it is finite. Thus $\exp(-U_*/\Theta)$ weights configurations according to their agreement with the stored head. This weight is specified by the choice of discrepancy and the two stiffnesses; a single scan does not supply an empirical probability law for an ensemble of heads.
+
+For symmetric mobility $M_e^{AB}$ and thermal covariance $2\Theta M_e^{AB}\dd t$, the reversible continuous-time drift associated with Eq.~\eqref{eq:guidedgibbs} can be written
+\begin{equation}
+ b_{*,e}^A=\Theta\,\partial_B M_e^{AB}
+       +\Theta M_e^{AB}\partial_B\log\pi_*(z,e).
+ \label{eq:guidedscore}
+\end{equation}
+The indices $A,B$ run over the components of $z$. The derivative holds $e$ fixed. Inserting the Gibbs density gives the additional mechanical drift $-M_e^{AB}\partial_B U_*$. This is the precise sense in which guided recall uses a target score. The link moves use the corresponding energy differences. Starting from a sphere, the ensemble evolves under this fixed potential. Its distribution at a finite observation time need not equal $\pi_*$.
+
+\subsection{Time integration and matched trajectories}\label{sec:balance9600}
+The membrane has 4,802 vertices and 9,600 faces. We start each trial from the unit sphere with 1,000 independently sampled uniform particle directions. The two initial configurations are also used for the reverse sampler. The methods share geometry, registration and initial particle labels; Section~\ref{sec:jointreverse} retains its own corruption and training protocol. For each initial configuration the two forward guides use paired noise and flip proposals.
+
+In simulation units the bending coefficient is 0.15, area stiffness 80, volume stiffness 100, gas and external pressure parameters both 5, and bare tension zero. We use particle mobility 0.1, membrane mobility prefactor 0.0002 divided by each vertex's initial dual area, thermal energy $\Theta=0.004$, registration stiffness $k_r=8\times10^5$ and step $\Delta t=4\times10^{-6}$. Freezing the other forces at the start of a step gives a linear stochastic equation in each radial coordinate. Its exact increment for that frozen load is
+\begin{equation}
+ \Delta\rho_v=\zeta_v\!\left[-\rho_v+\frac{\Lambda_v-\chi\Lambda_{*,v}}{k_r}\right]
+   +\sqrt{\frac{\Theta}{k_r}\zeta_v(2-\zeta_v)}\,\eta_v,\qquad
+ \zeta_v=1-\exp(-\mu_vk_r\Delta t).
+ \label{eq:registeredstep}
+\end{equation}
+Here $\Lambda_v$ is the current radial load before applying the registered spring, $\mu_v$ is the vertex mobility and $\eta_v$ is an independent standard normal draw per vertex and step. At the median mobility a step removes about 22\% of a radial displacement under the spring alone. We advance the two vertex components perpendicular to $r_v$ by thermal Euler increments. For each particle we project drift and thermal noise onto its current face and walk the resulting displacement across the triangulation. After updating the joint configuration we propose eight distinct diagonals from the 80 allowed flip sites and apply the physical flip acceptance test. At fixed vertices the registered spring contributes zero to a flip energy difference. The particle positions and intrinsic interactions can still depend on the triangulation.
+
+We scored the outer radius on the same 14,000 scan directions as in Section~\ref{sec:jointreverse}. From an initial RMS error of 0.17104, the mean error at update 16 fell to 0.010699 with the spring alone and 0.010698 with compensation. The matched reverse endpoints gave 0.005923. Extending the forward runs to update 48 gave 0.004941 and 0.004940, respectively, against 0.004954 for the prepared mesh. Figure~\ref{fig:matched9600} shows one matched trial. The target radial loads have RMS magnitude 16.66, equivalent to a spring displacement of only $2.08\times10^{-5}$ at the chosen stiffness. The two forward arms therefore test a small correction to a strong registered restoring force. By update 4 the forward trajectory already shows the nose, brow and mouth, with irregularities that diminish over subsequent updates. In the reverse trajectory the surface remains close to spherical over the first eight stages and acquires most of its facial relief later. The forward recovery primarily reflects the stored local radii. At this stiffness the two guides give essentially the same final radial accuracy.
+
+\begin{figure}[htbp]\centering\includegraphics[width=\linewidth]{Registered_head_movie_stages.png}
+\caption{Retrieval of the same head from a common sphere and initial particle placement ($N=1000$, 9,600 faces). Panels are cropped directly from the matched movie with one camera and scale. (A) Forward Langevin retrieval with radial load compensation. Updates 4, 8, 16 and 48 correspond to physical times $1.6,3.2,6.4$ and $19.2$ in units of $10^{-5}$. (B) The learned reverse chain ends at stage 16. The lower right panel shows the measured scan for comparison. Column alignment indicates update count; the samplers have different clocks. Head scan adapted from Lee Perry-Smith / Infinite-Realities, CC BY 3.0.}\label{fig:matched9600}\end{figure}
+
+\section{Head generation by joint reverse diffusion}\label{sec:jointreverse}
+An image diffusion model corrupts a clean image through a sequence of noisy states and learns the conditional law for one step back. Generation applies those backward steps successively from a draw from the terminal distribution~\cite{sohlnoneq,hoimage,songscore}. Here the generated object is a closed 2D surface embedded in 3D. Its vertices have their own stochastic dynamics, and particles with frozen vector charges diffuse on the moving membrane. A forward step moves both the particles and the vertices and can change which vertices are linked. We observe the membrane shape when we draw the resulting joint state. The spherical start in Fig.~\ref{fig:matched9600} and the accompanying movie is a test prior. Below we also start from actual forward endpoints to check the effect of this choice.
+
+Several 3D diffusion models clarify the extension. Luo and Hu~\cite{luohu} treat the points of a 3D point cloud as diffusing particles and learn to reverse that diffusion conditional on a shape code. PolyDiff~\cite{polydiff} applies categorical corruption to quantized triangles and reconstructs polygonal meshes. ShapeFusion~\cite{shapefusion} uses diffusion on 3D meshes to edit selected facial regions while preserving the surrounding shape. In our model the mobile particles and the vertices play different physical roles. The particles carry the interacting charges; the vertices define the embedding, induced metric and membrane energy. Both respond to the same joint energy during the thermal part of the forward trajectory. Additional prescribed noise and spherical confinement produce the training paths. We test reconstruction for one subject, so this experiment measures neither variation across identities nor generation of previously unseen heads.
+
+\subsection{From forward corruption to backward sampling}
+Write $y_k=(u_k,X_k,e_k)$ for the joint state after corruption step $k$, where $u_k$ collects all particle coordinates, $X_k$ all vertex positions and $e_k$ all allowed link states. The charge matrix $Q$ stays fixed throughout. Let $\mathbb P_k$ be the distribution of $y_k$ across independent preparations and noise draws, and let $K_k(y,\dd y')$ be the probability for one complete forward step from $y$ into $\dd y'$. The probability of observing a particular adjacent pair can be computed by drawing the earlier state first or by drawing the later one first:
+\begin{equation}
+ \mathbb P_k(\dd y)K_k(y,\dd y')=\mathbb P_{k+1}(\dd y')\bar K_k(y',\dd y).
+ \label{revbayes}
+\end{equation}
+This identity defines the exact reverse conditional $\bar K_k$ on the support of $\mathbb P_{k+1}$. A common later state can have many predecessors. Their reverse probabilities depend on how frequently each occurred during corruption as well as on the chance of its producing the observed later state.
+
+Hirono, Tanaka and Fukushima~\cite{hironopath} derive the backward diffusion and its training objective by comparing the forward and reverse weights of a complete path. For a Euclidean diffusion with drift $b$ and spatially uniform scalar noise amplitude $\beta(t)$, their starting point is the normalized Gaussian weight of each short It\^o step, with exponent $-\|\Delta z-b\,\Delta t\|^2/(2\beta^2\Delta t)$. Multiplying these weights gives a time-sliced path integral. Its continuum expression depends on how the measure and drift Jacobian are discretized. For the membrane, Eq.~\eqref{revbayes} gives the corresponding construction directly on the mesh. For a Markov forward state including all fixed simulation parameters, if $n_{\rm c}$ is the number of corruption steps, the two factorizations of the same path law are
+\begin{equation}
+ \mathcal P(\dd y_{0:M})=
+ \mathbb P_0(\dd y_0)\prod_{k=0}^{n_{\rm c}-1}K_k(y_k,\dd y_{k+1})
+ =\mathbb P_{n_{\rm c}}(\dd y_{n_{\rm c}})\prod_{k=n_{\rm c}-1}^{0}\bar K_k(y_{k+1},\dd y_k).
+ \label{headpath}
+\end{equation}
+The last product is ordered backward. The intermediate marginals cancel by repeated conditioning. Integrating a path observable against this law entails integrals over particle coordinates and vertex positions and sums over link histories, including rejected flips. This gives a path integral for a surface whose triangulation can change. It also gives a simulation prescription: draw a terminal state and sample one predecessor at a time until $k=0$.
+
+\subsection{Reversing the joint Langevin dynamics and the mesh flips}
+The continuous-time theory gives a reference for the finite-step construction. Keep $Q$ fixed. Let $p_e(t,z)$ denote the joint density of the continuous state and the triangulation with respect to chart volume $\dd z$ and counting measure on triangulations; thus $\sum_e\int p_e\dd z=1$. Within a fixed triangulation the joint forward equation in local coordinates is
+\begin{equation}
+ \dd z_t^A=b_e^A(t,z_t;Q)\dd t+\sum_\alpha B_e^{A\alpha}(t,z_t)\dd W_t^\alpha,
+ \qquad a_e=B_eB_e^{\mathsf T}.
+ \label{headforwardito}
+\end{equation}
+The index $A$ runs over the particle and vertex coordinates. The $W^\alpha$ are independent standard Wiener processes, and $a_e\dd t$ is the conditional covariance of a step. The physical drift uses derivatives of the same energy in Eq.~\eqref{revenergy} with respect to both sets of coordinates. A particle feels its neighbors through their current positions on the deformed mesh, and varying a vertex changes the pair energy as well as the elastic and gas energies. For the autonomous reversible bath of Eq.~\eqref{ito}, $a_e=2\Theta M_e$ and $b_e$ includes the derivative of the configuration measure $w_e$. A prescribed time-dependent noising protocol may change these coefficients. The continuous probability current in sector $e$ is
+\begin{equation}
+ j_e^A=b_e^A p_e-\tfrac12\partial_B(a_e^{AB}p_e).
+ \label{revcurrent}
+\end{equation}
+The full probability balance also includes gains and losses from flips. Fix a final corruption time $t_{\rm end}$, use increasing reverse time $s=t_{\rm end}-t$ and let $\bar z_s=z_{t_{\rm end}-s}$. These overdamped coordinates are even under time reversal. Requiring the reversed current to equal $-j_e$ at density $p_e(t_{\rm end}-s,\cdot)$ gives the following reverse Langevin equation in each smooth chart~\cite{andersonreverse,haussmannreverse}:
+\begin{align}
+ \dd\bar z^A_s&=\bar b_e^A(s,\bar z_s)\dd s+B_e^{A\alpha}(t,\bar z_s)\dd\bar W^\alpha_s,\nonumber\\
+ \bar b_e^A&=-b_e^A+\frac{1}{p_e}\partial_B(a_e^{AB}p_e)
+             =-b_e^A+\partial_B a_e^{AB}+a_e^{AB}\partial_B\log p_e .
+ \label{revdrift}
+\end{align}
+All forward coefficients on the right are evaluated at $t=t_{\rm end}-s$ and the current reverse state. The components indexed by $u_i$ give the reversed particle equations and those indexed by $X_v$ give the reversed vertex equations. Even with block-diagonal noise, both blocks use derivatives of the same joint density and depend on the other block. The score is the gradient of a log density, so its reference measure matters. If $p_e=w_e\varrho_e$, with $\varrho_e$ the density per unit geometric measure, use $\partial\log p_e=\partial\log\varrho_e+\partial\log w_e$. Dropping the mobility-divergence or measure contributions can introduce a spurious drift even on a rigid surface.
+
+Equations~\eqref{eq:guidedscore} and~\eqref{revdrift} distinguish the two head experiments. In guided recall the same configuration feels the same restoring drift at any time. In reverse diffusion the relevant score is $\nabla_z\log p_e(t,z)$ for the ensemble obtained by corrupting the prepared head up to time $t$. At the same configuration, different corruption times can therefore give different reverse drifts. This is the role of the noise-dependent score in image diffusion models~\cite{songscore}. Our implementation learns the corresponding finite-step conditional probabilities from pairs of successive corrupted states, including their connectivity. A fresh reverse trajectory samples these learned transitions in descending order of corruption time. The forward Langevin experiment instead requires the two stored target distributions at retrieval and can run for any chosen duration without a corruption schedule.
+
+A control interpretation makes this difference concrete. Consider two retrieval runs at the same time in which thermal noise has displaced the membrane in different directions. An open-loop protocol would apply the same prescribed input to both. In forward Langevin recall, each run recomputes the force $-M_e\nabla U_*$ from its own current particle distribution and registered vertex radii. In control terminology this acts as stationary state feedback: the force law is fixed, but the force it supplies changes with the configuration. Reverse diffusion acts as time-dependent state feedback. Its noise schedule is prescribed in advance, while its backward transition law conditions on both the observed configuration and the corruption step. Thus two visits to the same configuration at different stages of retrieval can have different distributions of the next move. In reinforcement-learning language the analogy is to a stationary policy and a finite-horizon, stage-dependent policy. The reverse kernels are fitted before generation and their parameters stay fixed during a draw. Adaptive control would additionally update a model or controller from observations during the run. The analogy concerns the information used to choose each move. Our experiments specify no control reward or optimal policy. For the distinction between an open-loop input sequence and trajectory feedback, see Tedrake~\cite{tedrakefeedback}.
+
+For flips that keep the common chart coordinates fixed, let $\Gamma_{ee'}(t,z)$ be the accepted rate from $e$ to $e'$. Reversal interchanges the two directed probability fluxes, which requires
+\begin{equation}
+ \bar\Gamma_{ee'}(s,z)=\Gamma_{e'e}(t,z)\frac{p_{e'}(t,z)}{p_e(t,z)} .
+ \label{revjump}
+\end{equation}
+The ratio contains the relative probabilities of the triangulations at time $t$. Scores estimated separately within each sector leave their relative normalizations undetermined. Equation~\eqref{revbayes} remains applicable when a flip remaps coordinates or a proposal is rejected.
+
+As a sign check away from equilibrium, take a single coordinate $z$ undergoing free diffusion with $a=2D_0$, $b=0$ and an initial Gaussian of mean $z_{\rm m}$ and variance $\Sigma_0>0$. At forward time $t$ its variance is $\Sigma_t=\Sigma_0+2D_0t$. Equation~\eqref{revdrift} gives
+\begin{equation}
+ \bar b(s,z)=-2D_0(z-z_{\rm m})/\Sigma_{t_{\rm end}-s},\qquad
+ \frac{\mathrm d}{\mathrm ds}{\rm Var}(\bar z_s)=-2D_0
+ \label{revgauss}
+\end{equation}
+when initialized with the correct terminal Gaussian. The variance contracts even though the reverse noise has the same amplitude as the forward noise. The contraction comes from the score. In a time-independent reversible membrane model the analogous correction has the form
+\begin{equation}\bar b_e-b_e=a_e\nabla\log(p_e/\pi_e),\label{revrelative}\end{equation}
+where $\pi_e$ is the equilibrium coordinate density at fixed charges.
+
+For a reversible bath at equilibrium $p_e\propto w_e\exp[-E_Q/\Theta]$, so the reverse drift and accepted flip rates coincide with their forward values. The forward ensemble in the joint simulation is deliberately driven from the head toward a sphere. Its density and correlations vary with time. In particular, a nearly spherical terminal surface can carry altered links and correlations between the particles and the geometry.
+
+\subsection{What the reverse sampler learns}
+Hirono et al.~\cite{hironopath} separate the cost of an imperfect terminal prior from the cost of imperfect reverse dynamics. The discrete counterpart follows by taking the expected log ratio of the two path weights in Eq.~\eqref{headpath}. Let $\mathcal P_\theta$ denote a sampler starting from a trial terminal law $\nu$ and using fitted backward kernels $\bar K_{\theta,k}$. When the required absolute continuity holds, the relative entropy is
+\begin{align}
+ D_{\rm KL}(\mathcal P\Vert\mathcal P_\theta)
+ &=D_{\rm KL}(\mathbb P_{n_{\rm c}}\Vert\nu)\nonumber\\
+ &\quad+\sum_{k=0}^{n_{\rm c}-1}\mathbb E_{y'\sim \mathbb P_{k+1}}
+ D_{\rm KL}\!\left(\bar K_k(y',\cdot)\Vert\bar K_{\theta,k}(y',\cdot)\right).
+ \label{headpathkl}
+\end{align}
+The first term measures how well the initialization reproduces the full terminal ensemble. The sum measures how well the sampler reproduces the predecessors of each state. Starting from held-out forward endpoints isolates the second term. Starting on an exactly spherical, unflipped mesh with independent uniform particles tests a deliberately different initialization. That singular prior gives no finite terminal divergence against a continuously perturbed terminal ensemble. We compare observable errors in this test.
+ 
+We record the states before and after each complete corruption step on independently prepared paths. Let $\bar K_{\theta,k}$ be a normalized conditional model for a previous state given the next state, the time and $Q$. Fitting the backward conditional by
+\begin{equation}
+ \min_\theta\; -\sum_k\mathbb E_{\mathbb P_k K_k}
+       [\log \bar K_{\theta,k}(y_k\mid y_{k+1},Q)]
+ \label{revtrain}
+\end{equation}
+targets Eq.~\eqref{revbayes} at the chosen finite step. The log is taken with respect to a common dominating measure on each transition branch, including discrete atoms. A practical factorization first chooses the previous connectivity (including no flip), then models the previous continuous coordinates on that branch. Alternatively one may estimate a joint score and reverse accepted rates for Eqs.~\eqref{revdrift}--\eqref{revjump}. Translation, rotation, simultaneous relabeling of particles and charges, and the common internal rotation of the charges must be respected. A model using $Q$ only through $QQ^{\mathsf T}$ preserves the internal symmetry. If head orientation is arbitrary, randomize the pose or compare on the space of shapes modulo rigid motions.
+
+For branches with densities on the same support and finite entropy, the true conditional contributes only a parameter-independent entropy to Eq.~\eqref{headpathkl}. This gives the conditional log-loss in Eq.~\eqref{revtrain}. The joint sampler approximates this finite-step conditional with regressions. It does not estimate a continuous score or evaluate a path integral by a saddle-point expansion. The fitted model is specific to the charge matrix and to the registered mesh of this subject. Section~\ref{sec:reverseaudit} checks the Markov state, clean-state support and terminal prior in the implementation.
+
+\subsection{Numerical implementation and retrieval trajectories}\label{sec:jointnumerical}
+We implemented the finite-step construction of Eq.~\eqref{revbayes} for the Lee Perry-Smith scan. Each state contains the positions of all labeled particles in a spherical material chart, the Cartesian positions of all membrane vertices, and the diagonals of 80 disjoint quadrilaterals. We use the same force-fitted three-component charges throughout. We prepare independent heads by perturbing the target vertices and particle directions around the force-fitted preparation. In the 5,120-face benchmark, the surface has 2,562 mobile vertices. The particle and vertex updates use a physical time step of 0.00015 before each prescribed corruption step. Each of 16 corruption steps advances the joint particle--membrane drift with thermal noise at temperature 0.4, moves the vertices 24\% of the remaining displacement toward a spherical reference, adds isotropic vertex noise, mixes particle directions, and proposes eight distinct mesh flips with the native energy-based acceptance rule. Thus a frame records the positions of the same labeled particles, the displaced mesh vertices and the resulting connectivity. The 16 updates count corruption steps and do not represent an autonomous thermal relaxation time. This prescribed corruption acts on a registered, star-shaped mesh and samples a restricted family of connectivities.
+
+At each step we fit a logistic model for the previous diagonals and condition its draws on the maximum possible number of changes. Given the two connectivities and the current state, we fit a Gaussian regression for the previous vertex positions and a von Mises--Fisher distribution for each previous particle direction. For a later state $y'$, the fitted proposal before mesh-validity rejection has the form
+\begin{equation}
+ \widehat{\mathbb P}(e\mid y')\;
+ \widehat{\mathbb P}(X\mid e,y')\;
+ \prod_{i=1}^{N}\widehat{\mathbb P}(u_i\mid e,y').
+ \label{headproposal}
+\end{equation}
+Here the unprimed variables belong to the preceding step; the time index and fixed $Q$ are suppressed. A single draw of the multivariate Gaussian moves the vertices together. Each directional law draws a particle around a predicted mean direction with a fitted angular concentration. Given the current state and the proposed previous links, the continuous blocks have conditionally independent innovations in this approximation. Their predictors nevertheless use both particles and geometry. The regression uses local occupancy, geometry and topology, with time-dependent means indexed by vertex or particle label. Vertex noise combines a correlated draw from the estimated residual covariance with independent component noise. We discard samples with an inverted radial face or inadequate triangle quality. These choices approximate the backward conditional of Eq.~\eqref{revtrain}. Training uses separate block regressions followed by covariance estimation and sampling constraints. It does not optimize the exact likelihood of the final constrained kernel.
+
+We first used 1,280 faces, with 36 independent training paths and 12 test paths. We then used 5,120 faces, concentrating vertices toward the front of the head, with 24 training paths and eight test paths. In the second experiment we also narrowed the initial perturbations and reduced the physical time step and vertex corruption noise. The comparison measures the effect of these changes together. Training and test trajectories use the same registered head and charge matrix. All reconstructions were scored against the scan on the same 14,000 directions, including 2,783 frontal directions. Table~\ref{tab:jerrors} reports root-mean-square radial discrepancies in reference-sphere radius units. Sampled entries average the per-trajectory errors.
+
+\begin{table}[htbp]\centering
+\begin{tabular}{lrr}\hline
+Reconstruction & Whole head & Front \\\hline
+Joint reverse, fresh sphere, 1,280 faces & 0.02148 & 0.01943 \\
+Joint reverse, fresh sphere, 5,120 faces & 0.00858 & 0.00549 \\
+Joint reverse, held-out terminal state, 5,120 faces & 0.00861 & 0.00587 \\
+Mean prepared training head, 5,120 faces & 0.00813 & 0.00452 \\
+Scan sampled on the 5,120-face mesh & 0.00810 & 0.00454 \\\hline
+\end{tabular}
+\caption{Accuracy for retrieval of one registered head. The static training mean and the discretized scan quantify how much facial detail is already available from the training preparation and the mesh.}\label{tab:jerrors}
+\end{table}
+For the 1,000-particle movie we built a 9,600-face mesh with 4,802 vertices using only training rays. Starting with 642 directions, we added directions far from those already selected and gave extra weight to locations with large residuals in a local planar fit of the scan radius. The result places more vertices where the radius varies rapidly. The same reference mesh, preparation width, corruption schedule and train/test split were used for the 400- and 1,000-particle comparisons (24 training trajectories and eight independent retrievals in each). The fitted charges and particle positions were prepared separately at each $N$.
+
+Refining the mesh also required resolving the physical substep. A pilot step of $8\times10^{-5}$ rejected 324 of 512 physical updates at $N=1{,}000$ because of mesh validity checks. Using $4\times10^{-6}$ reduced the count to six (14 at $N=400$). Each rejection leaves the state unchanged for the thermal part of that corruption step. The prescribed spherical drift, angular mixing and the flip trials still follow. This change reduces the amount of physical evolution per corruption step. The refined simulations consequently test a revised corruption protocol as well as a finer mesh. The 400-versus-1,000 comparison on the new mesh keeps both choices fixed.
+
+The recorded realization in Fig.~\ref{fig:jointhead} shows the prepared charges, the forward corruption and the return of facial relief during retrieval.
+
+\begin{figure}[htbp]\centering\includegraphics[width=\linewidth]{Joint_1000_frames.png}
+\caption{Joint retrieval with 1,000 mobile particles and 9,600 moving faces. Top: measured scan, fitted charges in material coordinates (purple to yellow for increasing magnitude), corruption step 8, and measured profile. Bottom: fresh sphere, reverse step 14, sampled endpoint at step 16, and retrieved profile. The inset shows front-hemisphere particle directions. The profile views allow a comparison of ear relief and jaw contour. Scan by Lee Perry-Smith / Infinite-Realities, CC BY 3.0.}\label{fig:jointhead}
+
+\end{figure}
+
+The backward process recovers facial relief (Fig.~\ref{fig:jointhead}). A static training mean has a smaller radial error, so visual agreement alone gives little information about the learned dynamics. For held-out one-step predictions in the 5,120-face benchmark, giving the continuous predictor the actual previous connectivity reduces the vertex component RMS error from 0.00352 (time-dependent mean) to 0.00232 and the mean particle-direction error from $75.9^\circ$ to $36.9^\circ$. The link probabilities before truncation give a Brier score of 0.0602, comparable to 0.0598 for empirical frequencies conditioned only on time and the current diagonal. At the midpoint, reversal from held-out terminal states yields 24.25 altered diagonals on average, compared with 25.75 observed. Starting from an unflipped sphere yields only 18 at that point despite similar final face errors. Thus endpoint agreement can coexist with a mismatch in intermediate connectivity.
+
+\subsection{Direct comparison of the reconstructed head with the scan}\label{sec:headcomparison}
+For each retrieval we intersect rays from the registered center with the final triangulation and compare the outermost intersection radius with the measured scan radius on the same ray. Table~\ref{tab:headresolution} reports the RMS of these differences. For 1,000 particles and 9,600 faces, the whole-head error is 0.00595 reference radii, averaged over eight fresh sphere starts. The corresponding error of the target mesh before diffusion is 0.00495. These numbers assess the surface produced using the charges, the registered triangulation and the learned reverse transitions together.
+
+\begin{table}[htbp]\centering\small\begin{tabular}{lrrrr}\toprule
+Reconstruction & Whole & Front & Ear region & Jaw region \\\midrule
+Joint, 400 particles, 5,120 faces & .00858 & .00549 & .01800 & .00408 \\
+Joint, 400 particles, 9,600 faces & .00577 & .00394 & .01193 & .00337 \\
+Joint, 1,000 particles, 9,600 faces & .00595 & .00426 & .01199 & .00400 \\
+Scan on the 9,600-face mesh & .00495 & .00281 & .01151 & .00197 \\\bottomrule
+\end{tabular}\caption{RMS error of outer radius in units of reference radius on the same 14,000 held-out rays. Joint rows average eight fresh sphere starts. In registered unit directions $n$, front denotes $n_z>0.6$, ear denotes $|n_x|>0.85$, $|n_y|<0.36$, $|n_z|<0.5$ (1,629 lateral rays), and jaw denotes $n_y<-0.42$, $n_z>0.18$ (1,572 lower anterior rays). The regional windows are geometric proxies for anatomy.}\label{tab:headresolution}\end{table}
+
+The two particle counts on the refined mesh give similar ear errors and the smaller population gives lower jaw error (Table~\ref{tab:headresolution}). Merely sampling the target on the new mesh reduces whole-head error from 0.00810 to 0.00495. Its static mean over prepared training heads gives 0.00500. These controls locate a substantial part of the gain in the representation of a known head. The scan itself exposes a different limitation. Using the same neck cap and intersection-merging tolerance as for target construction, we found multiple distinct positive intersections on 165 of the 1,629 lateral rays and 1,085 of the 1,572 lower anterior rays. The outer radius discards the inner intersections even at arbitrarily fine angular resolution. Section~\ref{sec:fullscan} tests those layers by registering the mesh directly to the scan.
+
+
+Ambrogioni~\cite{ambrogioni} derives a connection between ideal diffusion denoising and modern associative-memory dynamics for stored data. In our experiment the learned backward transitions and the autonomous Hebbian Hamiltonian are distinct dynamical laws. The learned transitions encode the evolution of the prepared particle and membrane configuration through the corruption process.
+
+\subsection{Retrieval of overhangs on the measured surface}\label{sec:fullscan}
+An ear rim and the skin beneath it can lie on the same ray from the head center. A radius error tests only the outer intersection. To test both layers, we clipped the original scan at the same neck plane and closed its single boundary with 128 planar triangles. The resulting surface has 8,019 vertices and 15,906 measured triangles in addition to the cap. We assigned material coordinates on a sphere by smoothing a copy of the closed mesh with its initial cotangent stiffness and evolving vertex areas, projecting onto the sphere, and locally regularizing the remaining reversed chart triangles. All reference triangles had positive orientation. The physical vertices retain their measured 3D coordinates during chart construction.
+
+For a material direction $u$ in chart face $f$, let $\lambda_m(u)$ be the barycentric coordinates of the ray intersection with the planar reference triangle, and $X^{\rm s}_m$ its three measured physical vertices. The interpolated target is
+\begin{equation}
+ X_{\rm target}(u)=\sum_{m\in f}\lambda_m(u)X^{\rm s}_m,\qquad \sum_{m\in f}\lambda_m(u)=1 .
+\end{equation}
+The direction $u$ labels membrane material. The physical position $X_{\rm target}(u)$ can therefore lie beneath another patch as viewed from the head center. We sampled this embedding on the existing 9,600-face simulation mesh and locally smoothed poor-quality triangles. The new admissibility check permits inward-facing patches and screens discrete states for strict transverse triangle intersections. It does not resolve grazing contact or collisions between time steps.
+
+We retained the 1,000 previously fitted three-component charges and the squared-chord interaction. The material directions of the particle preparation now refer to the new chart. We trained the backward transitions on 24 independent corruptions of this head and ran eight retrievals from spheres with independently randomized particle positions. Each of 16 forward steps uses a physical update at $\Delta t=10^{-6}$ and temperature 0.4, followed by a prescribed corruption about a target-dependent sequence of meshes interpolating toward the sphere. Local smoothing keeps the intermediate meshes admissible. The reverse sampler uses the fitted transitions. The change of chart, the adjusted training noise and the modified corruption path together define this comparison. The physical charges were not refitted for the new target.
+
+We measured the distance from 50,000 area-uniform samples on each surface to the nearest triangle of the other surface in the original scan frame. The symmetric RMS is the square root of the mean of the two directional mean-square distances. It includes the neck cap. Regional errors use only skin points on the scan, and a skin point is hidden if its outward ray encounters another surface layer. In a second test we counted how many of the 14,000 reference rays intersected each mesh at multiple distinct positive distances. Recall is the fraction of such scan rays recovered by the reconstruction.
+\begin{table}[htbp]\centering\small
+\begin{tabular}{lrrr}\toprule
+Measurement & Radial retrieval & Registered retrieval & Registered target\\\midrule
+Symmetric full-surface RMS & 0.06864 & 0.06390 & 0.06388\\
+Hidden ear RMS & 0.02676 & 0.01036 & 0.01033\\
+Hidden jaw RMS & 0.27281 & 0.26512 & 0.26508\\
+Multi-layer recall, ear & 0\% & 66.1\% & 66.1\%\\
+Multi-layer recall, jaw & 0\% & 3.8\% & 3.8\%\\\bottomrule
+\end{tabular}\caption{Full-scan errors in reference-radius units. Retrieval columns average eight fresh sphere starts. The last column measures the static simulation target before corruption. Ear and jaw windows are as in Table~\ref{tab:headresolution}.}\label{tab:atlas}\end{table}
+
+Figure~\ref{fig:atlasstages} follows the radial and patch-registered retrievals from the same fresh sphere. Both surfaces are spherical at step 0 and carry the face, ears and neck cap by step 14. The cross-sections of Fig.~\ref{fig:atlascut} show that the registered retrieval follows the back of the ear rim in a region the radial reconstruction bridges across. Most of the underside of the jaw is already missing from the registered simulation target. Across eight starts the whole-surface RMS has sample standard deviations 0.00037 (radial) and 0.00004 (registered). As a geometric control, a static mesh simplified directly on the scan to 1,000 vertices and 1,996 triangles gives RMS 0.00195 and recovers 99.6\% of multi-layer jaw rays. Its vertices and connectivity encode the subject directly. A pilot using a finer directly simplified mesh was rejected by the mechanical solver at initialization. The control thus identifies a limitation in transferring the jaw to a mechanically admissible mesh. The scan-to-mesh transfer therefore sets a measurable limit on the jaw relief available for retrieval.
+
+\begin{figure}[htbp]\centering\includegraphics[width=.83\linewidth]{Full_scan_stages.png}
+\caption{Joint retrieval from a fresh sphere at steps 0, 14 and 16. Each row uses the same scale and camera. The first column is the fixed measured scan. The middle and right columns show the radial and patch-registered simulations, respectively. Scan adapted from Lee Perry-Smith / Infinite-Realities, CC BY 3.0.}\label{fig:atlasstages}\end{figure}
+\begin{figure}[htbp]\centering\includegraphics[width=.94\linewidth]{Full_scan_sections.png}
+\caption{Physical cross-sections through the ear ($y=-0.02$, top) and near the sagittal plane ($x=0.007$, bottom). Gray shows the measured scan and orange the retrieved triangles at the last step in Fig.~\ref{fig:atlasstages}. The jaw window includes the planar neck cap. All coordinates are in reference-radius units.}\label{fig:atlascut}\end{figure}
+
+\subsection{Does generation reverse the simulated process?}\label{sec:reverseaudit}
+The exact test of reversal concerns the probability of a sequence of joint states. Given the terminal distribution of the forward process, an exact backward sampler reproduces every forward path statistic when its output is read in the opposite time order. This includes the number of changed diagonals at a given step and the correlation of a labeled particle's directions at two successive steps. The appearance of the last reconstructed frame tests neither property by itself.
+
+The reversed process is the complete corruption step. For a Markov chain on particle coordinates, vertex coordinates and links, Eq.~\eqref{revbayes} gives the backward kernel for each complete corruption step. This is the discrete denoising construction on a mixed continuous and discrete state space~\cite{benton}. In a smooth sector with a positive density, Eq.~\eqref{revdrift} gives the corresponding diffusion drift in increasing reverse time. The diffusion tensor is unchanged and its divergence is included when it varies in the chosen chart. For a jump between sectors the accepted flux in one direction becomes the reverse flux in the other direction~\cite{conforti}. A split forward step containing thermal motion, prescribed corruption and flip proposals may be reversed as a whole from pairs of adjacent states. Explicitly reversing its substeps would require taking them in reverse order and using the marginal density at each substep. Our finite-step estimator uses the entire pair. We have not established a continuous-time limit of the fixed 16-step corruption schedule.
+
+The checks in this section use the patch-registered head of Section~\ref{sec:fullscan}, for which we made two corrections to the solver. In the original run, vertex $v$ was assigned the constant mobility $\mu_s/A_v(X_0)$, where $A_v(X_0)$ is one third of the summed physical areas of incident faces on the randomly perturbed initial head. The coefficient remained fixed along that trajectory. Across preparations this introduces an unrecorded variable into the transition law. The exact Markov path factorization requires either conditioning on these mobilities or including them in the state. In the corrected run we evaluated the mobilities once on the common unperturbed registered head. The recorded state and prescribed step then determine the coefficients. The scan-specific 80 candidate flip sites and the forward corruption schedule remain fixed across preparations.
+
+The clean vertex law also has restricted support. The preparation sets $X_{v,0}=H_v+\upsilon_v r_v$, where $H_v$ is the vertex of the patch-registered head, $r_v$ its reference unit direction and $\upsilon_v$ a random scalar. Every clean displacement perpendicular to $r_v$ therefore vanishes. The original Gaussian vertex sampler gave that displacement nonzero variance at the last backward step. We projected only that step onto the affine support inferred from the clean training examples. Given the unconstrained proposal $X'_v$ and the training mean $\bar X_v$, we return
+\begin{equation}
+ X_{v,0}^{\rm draw}=\bar X_v+r_v\big[r_v\cdot(X'_v-\bar X_v)\big].
+ \label{eq:reversecleansupport}
+\end{equation}
+The longitudinal displacement is still sampled. The correction uses the preparation law of this experiment. It would have to change if clean heads had three independent displacement components per vertex.
+
+For the held-out checks we retrained on 24 forward paths with the common mobilities, reserved eight independent paths for testing, and evaluated all 16 backward steps. We used three starts. The first takes the actual terminal tuples of the eight held-out paths. The second samples joint terminal tuples with replacement from the 24 training paths. The third is an unflipped sphere with independent uniform particle positions. The second choice is a practical empirical prior for this subject. The bank contains terminal states only and fresh noise generates the subsequent path. Its finite support approximates the terminal ensemble for observables and gives no finite relative-entropy guarantee for a continuous terminal law. The exactly spherical start tests extrapolation to a different prior. Even perfectly estimated backward kernels reproduce the forward path law only with the correct initialization.
+
+In the matched-terminal test the mean spurious transverse displacement at the clean endpoint (vertex RMS, in reference radii) fell from $1.37\times10^{-4}$ in the original sampler to $4.66\times10^{-8}$ after correction. Stored forward frames give $1.50\times10^{-8}$ at their recording precision. Figure~\ref{fig:reverseaudit} tests two other statistics. At the midpoint the forward mean was 27.5 changed diagonals out of 80. Reversal gave 29.75 from actual terminal states, 30.25 from the training bank and 20.38 from fresh spheres. For the step adjacent to the prepared head, the mean particle-direction correlation was 0.720 in forward data, 0.682 for matched terminal states and 0.678 for the bank. Even with matched initialization the fitted conditional misses part of the temporal correlation. The symmetric full-scan RMS errors of the clean forward heads and the matched-terminal reconstructions were 0.06392 and 0.06388. Close surface errors coexist with discrepancies in the joint dynamics. The earlier figures report the original sampler; this check uses the corrected implementation.
+
+\begin{figure}[htbp]\centering\includegraphics[width=.95\linewidth]{Reverse_validation.png}
+\caption{Reversal check on the 9,600-face patch-registered mesh with 1,000 particles. All trajectories are plotted in forward indexing, so generated trajectories start on the right. Left: number of candidate diagonals different from their prepared values. Right: mean of $u_{i,k}\cdot u_{i,k-1}$ over labeled particles, with $u_i$ the unit material direction. Lines average eight paths per group and shading shows one sample standard error across paths. The held-out terminal group shares its starting states with the forward paths.}\label{fig:reverseaudit}\end{figure}
+
+We next measure how much variation one stored particle--membrane preparation generates. For a fixed joint preparation, we can vary the initial state and the noise history independently and measure how much the recovered surfaces differ in shape. Pham, Raya, Negri, Zaki, Ambrogioni and Krotov~\cite{phamkrotov} connect denoising to retrieval in dense associative memories. Across training-set sizes they distinguish basins associated with individual exemplars from the emergence of additional attractors and generalization. Our 24 corruption paths contain one anatomical exemplar. They sample trajectory noise and the preparation around that head, and do not sample biological variation among people.
+
+We measured the diversity of eight generated endpoints, considering all 28 pairs of registered meshes. The mean RMS distance between corresponding vertices after removing rigid translations and rotations was 0.00134 reference radii with the empirical prior. Keeping one identical terminal state for all eight draws and varying only the reverse noise gave 0.00129. Eight held-out preparations of the same head gave 0.00124. Similar total spread can hide a different spatial distribution of that spread. The preparation adds a random dipole $r_v\cdot c_{\rm dip}$, with $c_{\rm dip}$ a random vector, plus independent scalar noise along each material direction. After removing the best-fit dipole from pairwise material-height differences, the mean residual RMS was 0.00049 for the held-out preparations and 0.00132 for empirical-prior generations. The model produces small variants of the registered head, with excess variation outside this coherent mode.
+
+Figure~\ref{fig:sixdraws} shows the first six draws in the common-terminal-state experiment at their physical scale. The RMS material-height deviation from their six-draw mean is 0.000835 reference radii. The color maps reveal local variation that is difficult to discern in shaded renderings.
+\begin{figure}[htbp]\centering\includegraphics[width=\linewidth]{Six_generated_heads.png}
+\caption{Six generated endpoints for the same learned charges, fitted sampler and terminal particle, vertex and link state. Only the reverse noise varies. Each inset colors the signed displacement along the reference material direction relative to the mean of these six draws. Colors saturate at $\pm0.0025$ reference radii, a level exceeded by 0.64\% of the displacement values, and the geometry is displayed without amplification. Geometry adapted from Lee Perry-Smith / Infinite-Realities, CC BY 3.0.}\label{fig:sixdraws}\end{figure}
+
+We kept the fitted reverse parameters, terminal tuple and random draws fixed, and either permuted the fitted charge vectors among particle labels or set them all to zero at generation. Every sampled vertex, particle direction and link was identical in the three runs. Charges affect the forward training trajectories. The current generator uses the model fitted to that one charge matrix, with no charge input in its backward transition at inference. Thus the experiment demonstrates stochastic reconstruction within a single-subject model. The charge-permutation control identifies where the trained reverse implementation retains the information from preparation.
+
+\subsection{Memory requirements and restoration from a sphere}\label{sec:retrievalcost}
+The target is a single prepared particle--membrane configuration. Table~\ref{tab:headmemory} compares the data retained by the two methods against direct storage of that preparation. Table~\ref{tab:matchedretrieval} compares the processes that use those data to restore the head shown in Fig.~\ref{fig:matched9600}.
+
+\begin{table}[htbp]\centering\small
+\caption{Uncompressed storage for one subject. The matched mesh has 4,802 vertices and 9,600 faces, with 1,000 labeled particles. The first five rows assume a shared reference mesh, registration and initial connectivity. MiB denotes $2^{20}$ bytes.}\label{tab:headmemory}
+\begin{tabular}{@{}p{.29\linewidth}p{.48\linewidth}rr@{}}\toprule
+Representation & Stored information & Bytes & MiB \\ \midrule
+Prepared geometry & One radius per reference direction & 38,416 & 0.037 \\
+Prepared joint state & Radii, labeled 3D particle positions and three charges per particle & 86,416 & 0.082 \\
+Forward, compact & Joint state, radial loads and 32 projection axes & 125,600 & 0.120 \\
+Forward, as evaluated & Radii, loads, charges, axes and sorted target particle projections & 357,600 & 0.341 \\
+Learned reverse & Serialized parameters for all 16 joint backward transitions & 59,403,341 & 56.651 \\ \midrule
+Cropped scan & Own mesh: 8,019 3D vertices and 16,034 indexed triangles & 384,864 & 0.367 \\ \bottomrule
+\end{tabular}
+\end{table}
+
+The direct joint-state row uses eight bytes per scalar and preserves particle labels by array order. It is a reference for storing one prepared configuration, without a retrieval controller. The compact forward guide adds 4,802 prepared radial loads and 96 axis components to this record. During retrieval only the projected particle distribution is needed by its mismatch term: the evaluated implementation caches $32\times1000$ sorted coordinates in place of the 3D target positions. These choices give memory requirements of 1.45 and 4.14 times the direct joint-state record, respectively. The reverse model uses about 687 times that record. Its largest arrays store correlated vertex residuals across stages and training paths. Counts for retrieval exclude shared solver code, working arrays, training trajectories and rendering. For example, the forward solver can regenerate its dense pair matrix from the charges. The scan row uses 64-bit coordinates and 32-bit indices and retains overhangs that a single-radius representation loses.
+
+\begin{table}[htbp]\centering\small
+\caption{Restoration of the radial head target on the matched mesh. Both methods start with the same spherical geometry and the same two uniform particle placements. Errors are mean outer-radius RMS differences from the measured scan on 14,000 directions, in reference-radius units. Times are measured for the first placement with initialized models, on one CPU thread.}\label{tab:matchedretrieval}
+\begin{tabular}{@{}p{.25\linewidth}p{.325\linewidth}p{.325\linewidth}@{}}\toprule
+ & Forward Langevin retrieval & Learned joint reversal \\ \midrule
+Preparation & Fit charges and record target radii, radial loads and the particle distribution. & Generate 24 corruption paths of 16 steps from the preparation; fit 384 adjacent-state pairs. \\
+One update & Move particles and vertices under the current physical and guide forces; try link flips. & Sample preceding particle positions, vertices and links conditional on the current state and stage. \\
+At update 16 & RMS 0.010698; 36.4 s & RMS 0.005923; 0.116 s (final stage) \\
+Extended evolution & RMS 0.004940; 111.7 s total at update 48 & Chain ends at stage 16. \\ \bottomrule
+\end{tabular}
+\end{table}
+
+The initial sphere has RMS error 0.17104 and the directly stored prepared geometry has error 0.004954. The compensated forward trajectory spans physical time $6.4\times10^{-5}$ at update 16 and $1.92\times10^{-4}$ at update 48. Reverse stages traverse the fitted corruption schedule. Comparing at update 16 fixes the number of transitions. On the AMD EPYC 9V74 host, loading the reverse model took 0.23 s; refitting took 1.50 s after 0.26 s to read the previously recorded paths. The reported draw times exclude training, initialization, scoring, export and rendering. The measurements establish a difference in retrieval cost; end-to-end preparation costs were not timed. Radius RMS measures the recovered surface. It does not by itself measure recovery of the particle distribution.
+
+The physical question is how the surface re-forms under local displacements and particle motion. The forward guide supplies a restoring force around each stored radius; the reverse model supplies a distribution of possible preceding joint states. Retrieval from a fresh sphere and repeated noisy draws demonstrate reconstruction under the tested conditions. In the fixed-start experiment the eight reverse endpoints differ by a mean pairwise RMS of 0.00129 reference radii. This is evidence for a stochastic family around one exemplar. A stored mesh equipped with thermal springs or a fitted deformation distribution can also produce variants. A direct test of stability would perturb the retrieved membrane and redistribute its particles, then measure recovery of both the geometry and the particle distribution against an equal-storage baseline. A single registered head cannot establish learned variation across individuals.
+
+\section{Summary and Outlook}
+We demonstrated two ways to teach a diffusive Hebbian network to sculpt a flexible membrane into a prescribed 3D shape. In both experiments the target was a scanned human head and retrieval began on a spherical membrane with randomly placed particles. What the network learns from the scan is a joint preparation: the target geometry, a particle distribution on that geometry, and vector charges whose scalar products set the interaction strengths. Both methods recovered recognizable facial relief as the membrane and its particles evolved.
+
+The first method sculpts by forward Langevin relaxation. A time-independent potential guides the local membrane radii and the spatial particle distribution toward their prepared values. At each step the mobile particles exert forces on the vertices. The resulting deformation changes the distances governing subsequent particle motion. This feedback lets a new trajectory approach the target under thermal noise. On the matched mesh of 9,600 faces and 1,000 particles, the mean outer-radius RMS error across two starts fell from 0.17104 to 0.00494 in 48 updates, comparable to the prepared mesh's own error of 0.00495 against the scan. The registered radial guide supplies most of the local facial detail in this experiment.
+
+The second method extends the denoising construction of image diffusion models to a joint process on a moving surface. During training, interacting particles diffuse on the membrane and load its vertices, contributing to local stretching and bending. Thermal evolution, prescribed contraction toward a sphere, added noise and diagonal flips progressively erase the prepared configuration. We learn the conditional law of the preceding particle positions, vertex positions and links at each stage. To generate a sculpture we sample those laws in reverse order from a fresh spherical preparation. The 16-stage sampler reached a mean radial error of 0.00592 on the same two starts. With the starting state held fixed, independent reverse draws gave small variations around the same head, with a mean pairwise vertex RMS displacement of 0.00129 reference radii. This experiment demonstrates stochastic retrieval of one learned sculpture.
+
+The practical difference is where each method spends its resources (Tables~\ref{tab:headmemory} and~\ref{tab:matchedretrieval}). The forward guide needs only 1.45 times the storage of the directly recorded joint preparation in compact form, or 4.14 times with the particle projections cached, and evaluates the physical forces throughout retrieval. The learned reverse sampler uses about 687 times that baseline but produced a complete draw in 0.116~s once loaded, compared with 111.7~s for the 48-step forward trajectory on the same CPU host. These are retrieval times; producing the corruption paths and fitting the reverse transitions are preparation costs. The next test of this physical memory is to perturb a recovered sculpture locally and measure how the membrane geometry and particle distribution recover together. For features with overhangs, such as the ear and jaw, that test should use distances to the full measured surface as well as radial error.
+
+\begin{thebibliography}{99}
+\bibitem{hebb} D. O. Hebb, \emph{The Organization of Behavior: A Neuropsychological Theory} (Wiley, 1949).
+\bibitem{hopfield} J. J. Hopfield, Neural networks and physical systems with emergent collective computational abilities, \emph{Proc. Natl. Acad. Sci. USA} 79, 2554--2558 (1982).
+\bibitem{ags} D. J. Amit, H. Gutfreund and H. Sompolinsky, Spin-glass models of neural networks, \href{https://doi.org/10.1103/PhysRevA.32.1007}{\emph{Phys. Rev. A} 32, 1007 (1985)}.
+\bibitem{krotovtutorial} D. Krotov, B. Hoover, P. Ram and B. Pham, Modern Methods in Associative Memory, ICML 2025 tutorial, \href{https://arxiv.org/abs/2507.06211}{arXiv:2507.06211 (2025)}.
+\bibitem{ambrogioni} L. Ambrogioni, In Search of Dispersed Memories: Generative Diffusion Models Are Associative Memory Networks, \href{https://doi.org/10.3390/e26050381}{\emph{Entropy} \textbf{26}, 381 (2024)}.
+\bibitem{herland} E. V. Herland et al., Freezing of an unconventional two-dimensional plasma, \emph{Phys. Rev. B} 87, 075117 (2013).
+\bibitem{gelman} B. A. Gelman, E. V. Shuryak and I. Zahed, Classical strongly coupled quark-gluon plasma. I. Model and molecular dynamics simulations, \href{https://arxiv.org/abs/nucl-th/0601029}{arXiv:nucl-th/0601029} (2006).
+\bibitem{marin} O. Mar\'in and J. L. R. Rubenstein, Cell migration in the forebrain, \emph{Annu. Rev. Neurosci.} 26, 441--483 (2003).
+\bibitem{bullmore} E. Bullmore and O. Sporns, The economy of brain network organization, \emph{Nat. Rev. Neurosci.} 13, 336--349 (2012).
+\bibitem{wakita2025} D. Wakita, Y. Sobu, N. Kaneko and T. Kano, ``A mathematical model suggests collectivity and inconstancy enhance the efficiency of neuronal migration in the adult brain,'' \emph{PLoS Comput. Biol.} \textbf{21}, e1013105 (2025). \href{https://doi.org/10.1371/journal.pcbi.1013105}{doi:10.1371/journal.pcbi.1013105}.
+\bibitem{verner2017} S. N. Verner and K. Garikipati, \emph{A computational study of the mechanisms of growth-driven folding patterns on shells, with application to the developing brain}, \href{https://arxiv.org/abs/1709.05546}{arXiv:1709.05546 (2017)}.
+\bibitem{randomcomp} I. Halperin, \emph{A Diffusive Hopfield Model on Closed Fluid Membranes}, companion manuscript (2026).
+\bibitem{f2m} I. Halperin, \emph{Frustrated Particles and Fields on Closed Membranes}, companion manuscript (2026).
+\bibitem{weberface} M. Weber, P. D. Maia and J. N. Kutz, Estimating memory deterioration rates following neurodegeneration and traumatic brain injuries in a Hopfield network model, \href{https://doi.org/10.3389/fnins.2017.00623}{\emph{Frontiers in Neuroscience} 11, 623 (2017)}.
+\bibitem{watkinsmvp} D. Watkins, P. Allen, K. Choromanski, J. Varley and N. Waytowich, Multiple view performers for shape completion, \href{https://arxiv.org/abs/2209.06291}{arXiv:2209.06291 (2022)}.
+\bibitem{sohlnoneq} J. Sohl-Dickstein, E. Weiss, N. Maheswaranathan and S. Ganguli, Deep unsupervised learning using nonequilibrium thermodynamics, \href{https://proceedings.mlr.press/v37/sohl-dickstein15.html}{\emph{PMLR} 37, 2256--2265 (2015)}.
+\bibitem{hoimage} J. Ho, A. Jain and P. Abbeel, Denoising diffusion probabilistic models, \href{https://proceedings.neurips.cc/paper/2020/hash/4c5bcfec8584af0d967f1ab10179ca4b-Abstract.html}{\emph{Advances in Neural Information Processing Systems} 33, 6840--6851 (2020)}.
+\bibitem{songscore} Y. Song, J. Sohl-Dickstein, D. P. Kingma, A. Kumar, S. Ermon and B. Poole, Score-based generative modeling through stochastic differential equations, ICLR (2021), \href{https://arxiv.org/abs/2011.13456}{arXiv:2011.13456}.
+\bibitem{luohu} S. Luo and W. Hu, Diffusion probabilistic models for 3D point cloud generation, CVPR (2021), \href{https://arxiv.org/abs/2103.01458}{arXiv:2103.01458}.
+\bibitem{polydiff} A. Alliegro, Y. Siddiqui, T. Tommasi and M. Nie{\ss}ner, PolyDiff: Generating 3D polygonal meshes with diffusion models, \href{https://arxiv.org/abs/2312.11417}{arXiv:2312.11417 (2023)}.
+\bibitem{shapefusion} R. A. Potamias, M. Tarasiou, S. Ploumpis and S. Zafeiriou, ShapeFusion: A 3D diffusion model for localized shape editing, \href{https://www.ecva.net/papers/eccv_2024/papers_ECCV/papers/02155.pdf}{ECCV (2024)}.
+\bibitem{dziuksurface} G. Dziuk and C. M. Elliott, Finite element methods for surface PDEs, \href{https://doi.org/10.1017/S0962492913000056}{\emph{Acta Numerica} 22, 289--396 (2013)}.
+\bibitem{gk} G. Gompper and D. M. Kroll, Triangulated-Surface Models of Fluctuating Membranes, in \emph{Statistical Mechanics of Membranes and Surfaces}, 2nd ed. (World Scientific, 2004).
+\bibitem{perryscan} L. Perry-Smith / Infinite-Realities, \emph{Infinite: 3D head scan}, CC BY 3.0, \href{https://threejs.org/examples/models/gltf/LeePerrySmith/LeePerrySmith.glb}{Three.js model distribution}.
+\bibitem{hironopath} Y. Hirono, A. Tanaka and K. Fukushima, Understanding diffusion models by Feynman's path integral, \href{https://proceedings.mlr.press/v235/hirono24a.html}{\emph{PMLR} 235, 18324--18351 (2024)}, arXiv:2403.11262.
+\bibitem{andersonreverse} B. D. O. Anderson, Reverse-time diffusion equation models, \href{https://doi.org/10.1016/0304-4149(82)90051-5}{\emph{Stochastic Processes and their Applications} 12, 313--326 (1982)}.
+\bibitem{haussmannreverse} U. G. Haussmann and E. Pardoux, Time reversal of diffusions, \emph{Annals of Probability} 14, 1188--1205 (1986).
+\bibitem{tedrakefeedback} R. Tedrake, \emph{Underactuated Robotics}, chapter on trajectory optimization, section on local trajectory feedback design, \url{https://underactuated.mit.edu/trajopt.html}.
+\bibitem{benton} J. Benton, Y. Shi, V. De Bortoli, G. Deligiannidis and A. Doucet, From denoising diffusions to denoising Markov models, \emph{J. R. Stat. Soc. B} 86 (2024), \href{https://arxiv.org/abs/2211.03595}{arXiv:2211.03595}.
+\bibitem{conforti} G. Conforti and C. L\'eonard, Time reversal of Markov processes with jumps under a finite entropy condition, \href{https://doi.org/10.1016/j.spa.2021.10.002}{\emph{Stochastic Processes and their Applications} (2022)}.
+\bibitem{phamkrotov} B. Pham, G. Raya, M. Negri, M. J. Zaki, L. Ambrogioni and D. Krotov, Emergence of diffusion models from associative memory through memorization and generalization, \href{https://doi.org/10.1038/s41467-026-78727-y}{\emph{Nature Communications} (2026)}.
+\end{thebibliography}
+\end{document}

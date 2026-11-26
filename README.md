@@ -1,11 +1,12 @@
 # Learning to Sculpt with Hebbian Diffusion on Membranes
 
-Code, figures and movies for the manuscript *Learning to Sculpt with Hebbian
-Diffusion on Membranes* (I. Halperin). The LaTeX source of the manuscript is
-kept separately.
+Manuscript, code, figures and movies for *Learning to Sculpt with Hebbian
+Diffusion on Membranes* (I. Halperin).
 
 ## Layout
 
+- `paper/` — LaTeX source, compiled PDF and the figure files it includes
+  (compile with pdfLaTeX, twice).
 - `code/human_scan/` — scan registration, physical charge fit, mechanical
   releases, reverse bridge, scoring and movie rendering for the Lee Perry-Smith
   head scan (C++17 engine plus Python drivers). See `code/human_scan/README.md`
