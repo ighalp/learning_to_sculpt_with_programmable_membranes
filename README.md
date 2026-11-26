@@ -10,6 +10,12 @@ kept separately.
   releases, reverse bridge, scoring and movie rendering for the Lee Perry-Smith
   head scan (C++17 engine plus Python drivers). See `code/human_scan/README.md`
   for the run order.
+- `code/matched_head/` — matched 9,600-face forward Langevin retrieval
+  (Sec. 3, Fig. 1, Tables 4 and 5): C++ engine with the linear edge-graph
+  geodesic pair law, sliced particle guide (`memory.inc`) and exact radial
+  registered step; drivers `run.py` and `analyze.py`; target, fitted charges,
+  80 flip sites, archived forward runs, the two archived reverse-sampler
+  endpoints (`uniform_*.npz`) and `results.csv`. See its README for the run order.
 - `code/refined/` — regional radial errors on the 5,120- and 9,600-face meshes
   (`fine/`, `high400/`, `high1000/regions.csv`, the source of the joint-reversal
   rows of Table 3), mechanical release scores and the scan multi-intersection
@@ -21,10 +27,9 @@ kept separately.
 
 ## Status
 
-The code for the final 9,600-face experiments (distribution-guided forward
-Langevin retrieval with the sliced particle penalty, and the joint reverse
-sampler with logistic link and von Mises-Fisher particle transitions) is not
-yet in this repository and will be added.
+The training and sampling code of the joint reverse sampler (logistic link
+and von Mises-Fisher particle transitions, Sec. 4) is not yet in this
+repository and will be added. Only its archived endpoints are included.
 
 ## License of the scan
 
