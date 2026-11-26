@@ -40,9 +40,13 @@ kept separately.
   rows of Table 3), mechanical release scores and the scan multi-intersection
   counts.
 - `figures/` — the figures included in the manuscript.
-- `movies/` — `Head_retrieval_matched_time.mp4` (matched forward Langevin and
-  learned reverse retrieval on the 9,600-face mesh, Fig. 1) and the earlier
-  head retrieval movies.
+- `movies/` — the two movies behind the manuscript figures:
+  `Head_retrieval_matched_time.mp4` (matched forward Langevin and learned reverse
+  retrieval on the 9,600-face mesh, Fig. 1) and `Joint_1000.mp4` (joint reverse
+  retrieval with 1,000 particles, Fig. 4). `Matched_head_retrieval.mp4`, which
+  `code/figure_table5/hfig.py` crops for Fig. 1, is not stored: regenerate it
+  with `python analyze.py` in `code/figure_table5/matched9600/` and place it
+  there before running `hfig.py`.
 
 ## Status
 
