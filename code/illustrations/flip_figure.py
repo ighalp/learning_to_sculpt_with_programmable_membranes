@@ -2,7 +2,7 @@
 
 Same mesh, faces f=(a,b,c), f'=(b,a,d), particles and colors as barycentric_figure.py (Fig. 1).
 Panels: (A) reference sphere with disjoint flip sites and the quadrilateral (a,d,b,c) with diagonal ab;
-(B) the same site after the flip (a,b)->(c,d): new faces g=(a,d,c), g'=(d,b,c), unchanged labels u_i,
+(B) the same site after the flip (a,b)->(c,d): new faces g=(a,d,c), g'=(d,b,c), unchanged pointer vectors u_i,
 new faces and weights from the central projection; (C) current membrane, oblique view: vertices fixed,
 physical positions x_i move at fixed u_i on the noncoplanar quadrilateral; (D) one step of the kernel
 K = D_e F_{z'} with the two Metropolis factors.
@@ -233,7 +233,7 @@ quad("R", [(a, d, c), (d, b, c)], [GCOL, GCOL2], [(r"$g$", BLUE), (r"$g'$", "#5b
 ax.add_patch(FancyArrowPatch((-0.55, 0.05), (0.55, 0.05), arrowstyle="-|>", mutation_scale=22,
                              connectionstyle="arc3,rad=-0.35", color="#444", lw=1.8))
 ax.text(0, 0.42, r"flip $(a,b)\to(c,d)$", fontsize=14, ha="center")
-ax.text(0, -0.30, "remove edge $ab$, insert edge $cd$\nvertices and labels $u_i$ unchanged",
+ax.text(0, -0.30, "remove edge $ab$,\ninsert edge $cd$;\nvertices and pointer\nvectors $u_i$ unchanged",
         fontsize=11, ha="center", va="top", color="#333")
 ax.text(-1.45, -0.90, r"links $e$:  $f=(a,b,c)$, $f'=(b,a,d)$", fontsize=12, ha="center")
 ax.text(1.45, -0.90, r"links $e'$:  $g=(a,d,c)$, $g'=(d,b,c)$", fontsize=12, ha="center")

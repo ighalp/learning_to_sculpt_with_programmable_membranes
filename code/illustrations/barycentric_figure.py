@@ -1,4 +1,4 @@
-"""Schematic (80-face reference mesh) of material labels, barycentric weights and embedding coordinates (Sec. 2.1).
+"""Schematic (80-face reference mesh) of particle pointer vectors, barycentric weights and embedding coordinates (Sec. 2.1).
 
 Panels: (A) reference polyhedron inscribed in S^2 with faces f=(a,b,c) and f'=(b,a,d);
 (B) central projection of a label u_i onto the flat reference triangle;
@@ -147,7 +147,7 @@ ax.text(lo[0][0] + 0.02, lo[1][0] + 0.04,
         r"vertex labels $a,b,c,d$ at $r_a,\ldots,r_d\in S^2$" "\n" r"faces $f=(a,b,c)$, $f'=(b,a,d)$" "\n"
         r"$u_i\in S^2$: position of particle $i$ on the sphere",
         fontsize=11, color="#333", bbox=dict(fc="white", ec="#bbb", pad=3), zorder=10)
-ax.set_title("A   Reference triangulation of $S^2$: vertices $r_v$, labels $u_i$", loc="left", fontsize=12)
+ax.set_title("A   Reference triangulation of $S^2$: vertices $r_v$, pointer vectors $u_i$", loc="left", fontsize=12)
 
 # ---------- (B) central projection, cross-section through O, r_a, r_b
 ax = fig.add_subplot(gs[0, 1]); ax.set_aspect("equal"); ax.axis("off")
