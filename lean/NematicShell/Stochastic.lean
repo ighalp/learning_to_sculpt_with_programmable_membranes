@@ -1,4 +1,5 @@
 import NematicShell.Dynamics
+import Physlib.StatisticalMechanics.CanonicalEnsemble.Finite
 
 /-!
 # Noise, escape and occupations
@@ -21,7 +22,11 @@ Machine-checked versions of the exact statements in Eqs. (langevin) to (jumpmap)
   balance, so they are a stationary solution of the master equation.
 * `jump_conserves`, `jump_nonneg`, Eq. (jumpmap): the jump map keeps occupations a
   probability distribution.
-* `thermal_energy_ratio`: `k_B T / (μ h_p L²) ≈ 1.6 × 10⁻²¹` at 25 °C for a unit of 2.5 J.
+* `wellEnsemble_probability_stationary`: the same weights, written as the Boltzmann
+  probabilities of a finite canonical ensemble of Physlib (`CanonicalEnsemble`) whose states are
+  the wells, with free energies `U_I + (Θ/2) ln det K_I` at the temperature with `k_B T = Θ`.
+* `thermal_energy_ratio`: `k_B T / (μ h_p L²) ≈ 1.6 × 10⁻²¹` at 25 °C for a unit of 2.5 J,
+  with the value of `k_B` taken from Physlib (`boltzmannConstant`).
 
 Not covered: the Eyring-Kramers formula itself, an asymptotic result of large-deviation
 theory, and convergence of the master equation to its stationary state.
@@ -195,13 +200,77 @@ lemma jump_nonneg {tr : ι → ι → ℝ} (htr : ∀ I J, 0 ≤ tr I J) {p : ι
 
 end Master
 
-/-! ## F. The thermal scale
+/-! ## F. The wells as a canonical ensemble
+
+The weights `e^{-U_I/Θ} (det K_I)^{-1/2}` are the Boltzmann factors `e^{-F_I/Θ}` of the free
+energies `F_I = U_I + (Θ/2) ln det K_I` of the wells, the second term being the entropy of the
+harmonic fluctuations within a well. We state this with the canonical ensemble of Physlib: its
+microstates are the wells, and its temperature `T` is the one with `k_B T = Θ`. -/
+
+section Canonical
+
+open CanonicalEnsemble Temperature
+
+variable {ι : Type} [Fintype ι] [DecidableEq ι] [MeasurableSpace ι] [MeasurableSingletonClass ι]
+
+/-- The canonical ensemble whose microstates are the wells, with free energies
+`U_I + (Θ/2) ln det K_I`. -/
+noncomputable def wellEnsemble (U DK : ι → ℝ) (Θ : ℝ) : CanonicalEnsemble ι where
+  energy I := U I + Θ / 2 * log (DK I)
+  dof := 0
+  energy_measurable := .of_discrete
+  μ := MeasureTheory.Measure.count
+
+instance (U DK : ι → ℝ) (Θ : ℝ) : IsFinite (wellEnsemble U DK Θ) where
+  μ_eq_count := rfl
+  dof_eq_zero := rfl
+  phase_space_unit_eq_one := rfl
+
+/-- The temperature with `k_B T = Θ`. -/
+noncomputable def noiseTemperature (kB : BoltzmannConstant) (Θ : ℝ) : Temperature :=
+  ofβ kB (1 / Θ).toNNReal
+
+lemma β_noiseTemperature (kB : BoltzmannConstant) {Θ : ℝ} (hΘ : 0 < Θ) :
+    (β kB (noiseTemperature kB Θ) : ℝ) = 1 / Θ := by
+  rw [noiseTemperature, β_ofβ, Real.coe_toNNReal _ (by positivity)]
+
+omit [DecidableEq ι] in
+/-- The Boltzmann factor of a well is the weight `e^{-U_I/Θ} (det K_I)^{-1/2}` of the paper. -/
+lemma exp_wellEnergy {U DK : ι → ℝ} {Θ : ℝ} (hΘ : 0 < Θ) (hDK : ∀ I, 0 < DK I)
+    (kB : BoltzmannConstant) (I : ι) :
+    exp (-(β kB (noiseTemperature kB Θ) : ℝ) * (wellEnsemble U DK Θ).energy I) =
+      gibbsWeight DK U Θ I := by
+  rw [β_noiseTemperature kB hΘ, gibbsWeight, sqrt_eq_rpow, rpow_def_of_pos (hDK I), ← exp_sub]
+  congr 1
+  simp only [wellEnsemble]
+  field_simp
+  ring
+
+/-- **Kramers equilibrium, canonical form.** The Boltzmann probabilities of the wells, in
+Physlib's canonical ensemble at the temperature `k_B T = Θ`, are a stationary solution of the
+master equation with the Eyring-Kramers rates. -/
+theorem wellEnsemble_probability_stationary {ρs Ds Us : ι → ι → ℝ} {DK : ι → ℝ} (U : ι → ℝ)
+    {Θ : ℝ} (hΘ : 0 < Θ) (hρ : ∀ I J, ρs I J = ρs J I) (hD : ∀ I J, Ds I J = Ds J I)
+    (hU : ∀ I J, Us I J = Us J I) (hDK : ∀ I, 0 < DK I) (kB : BoltzmannConstant) (I : ι) :
+    masterRHS (kramersRate ρs Ds Us DK U Θ)
+      ((wellEnsemble U DK Θ).probability kB (noiseTemperature kB Θ)) I = 0 := by
+  refine detailed_balance_stationary (fun I J => ?_) I
+  simp only [probability, exp_wellEnergy hΘ hDK, div_mul_eq_mul_div,
+    kramers_detailed_balance U Θ hρ hD hU hDK I J]
+
+end Canonical
+
+/-! ## G. The thermal scale
 
 Paper: "For thermal noise at room temperature, `Θ/μh_pL² = 1.6 × 10⁻²¹`", with the energy
-unit `μ h_p L² = 2.5 J`. With `k_B = 1.380649 × 10⁻²³ J/K` and `T = 298.15 K`: -/
+unit `μ h_p L² = 2.5 J`, `Θ = k_B T` and `T = 298.15 K`. The value of `k_B` in SI units is
+Physlib's `boltzmannConstant SI`, `1.380649 × 10⁻²³ J/K`. -/
 
+open LTMCTUnitChoices in
 lemma thermal_energy_ratio :
-    (1.6e-21 : ℝ) ≤ 1.380649e-23 * 298.15 / 2.5 ∧ 1.380649e-23 * 298.15 / 2.5 < (1.7e-21 : ℝ) := by
+    (1.6e-21 : ℝ) ≤ (boltzmannConstant SI : ℝ) * 298.15 / 2.5 ∧
+      (boltzmannConstant SI : ℝ) * 298.15 / 2.5 < (1.7e-21 : ℝ) := by
+  simp only [boltzmannConstant_in_SI]
   norm_num
 
 end NematicShell

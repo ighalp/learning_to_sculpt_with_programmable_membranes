@@ -1,7 +1,8 @@
 # Lean verification of *Learning to Sculpt with Programmable Nematic Membranes*
 
 Machine-checked proofs, in the [Lean 4](https://lean-lang.org) proof assistant with the
-[Mathlib](https://github.com/leanprover-community/mathlib4) library, of the exact mathematical
+[Mathlib](https://github.com/leanprover-community/mathlib4) and
+[Physlib](https://github.com/leanprover-community/physlib) libraries, of the exact mathematical
 statements in the theory of the paper (`Shape_memory_closed_head_paper/`, Secs. 2 and 3.1 and
 Appendix B). [VERIFICATION.md](VERIFICATION.md) lists what is verified, equation by equation,
 and what is not.
@@ -17,7 +18,8 @@ and what is not.
    Open a new terminal afterwards (or run `source ~/.elan/env`). The project pins its Lean
    version in `lean-toolchain` (v4.36.0); `elan` downloads it automatically.
 
-2. From this directory, download the prebuilt Mathlib library and check the proofs:
+2. From this directory, download the prebuilt Mathlib library and check the proofs. Lake also
+   fetches Physlib and compiles the parts of it that the proofs use:
 
    ```bash
    cd lean
@@ -58,6 +60,17 @@ and what is not.
 | `NematicShell/Rigidity.lean` | Sec. 3.1 | A state of zero energy is the head up to a proper rigid motion |
 | `NematicShell/Dynamics.lean` | Sec. 2.7 | Energy balance, moving minimum, lag bound |
 | `NematicShell/Adiabatic.lean` | Sec. 2.7 | Adiabatic lag with an error bound, mode formula |
-| `NematicShell/Stochastic.lean` | Sec. 2.7 | Gibbs stationarity, barrier rate, survival, master equation, Kramers detailed balance, jump map |
+| `NematicShell/Stochastic.lean` | Sec. 2.7 | Gibbs stationarity, barrier rate, survival, master equation, Kramers detailed balance, the wells as a Physlib canonical ensemble, jump map, thermal scale |
 
-`NematicShell.lean` imports all files. The Mathlib version is pinned in `lakefile.toml`.
+`NematicShell.lean` imports all files. The Physlib commit is pinned in `lakefile.toml`, and the
+Mathlib version comes with it (recorded in `lake-manifest.json`).
+
+### What comes from Physlib
+
+Physlib has no theory of membranes, so most proofs rest on Mathlib alone. Two results of
+`Stochastic.lean` are stated with Physlib's statistical mechanics:
+
+- `thermal_energy_ratio` takes the value of `k_B` from Physlib's `boltzmannConstant`.
+- `wellEnsemble_probability_stationary` writes the equilibrium weights of the wells as the
+  Boltzmann probabilities of a Physlib `CanonicalEnsemble`, at the temperature with
+  `k_B T = Θ`, and proves them stationary for the master equation with Kramers rates.

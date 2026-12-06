@@ -9,7 +9,7 @@ how to run them.
 ## What a Lean proof establishes
 
 Lean checks that a precisely stated mathematical claim follows from its hypotheses. Every
-result below is a complete proof: there are 104 lemmas and theorems, none uses `sorry`, and all
+result below is a complete proof: there are 107 lemmas and theorems, none uses `sorry`, and all
 rely only on Lean's three standard axioms.
 
 A Lean proof does not establish that a model describes a real material: that a neo-Hookean law
@@ -75,8 +75,9 @@ which shifts every angle by `π` and does not affect the statement.
 | Eq. (25) | `P_stay = exp(-∫ k_I/ȧ da')` solves `Ṗ = -k_I P`, including the change from time to activation | `survival_ode`, `survival_activation` |
 | Eq. (26) | The master equation conserves probability | `master_conserves` |
 | Eqs. (24), (26) | With the Eyring-Kramers rates of Eq. (24), the weights `e^{-U_I/Θ} (det K_I)^{-1/2}` named in the paper satisfy detailed balance, so they are stationary | `kramers_detailed_balance`, `kramers_weights_stationary` |
+| Eqs. (24), (26) | The same weights are the Boltzmann probabilities of a canonical ensemble of Physlib whose states are the wells, with free energies `U_I + (Θ/2) ln det K_I` at the temperature `k_B T = Θ`; these probabilities are stationary | `wellEnsemble`, `exp_wellEnergy`, `wellEnsemble_probability_stationary` |
 | Eq. (27) | The jump map keeps occupations a probability distribution | `jump_conserves`, `jump_nonneg` |
-| Sec. 2.7 | `k_B T / (μ h_p L²) = 1.6 × 10⁻²¹` at 25 °C for an energy unit of 2.5 J | `thermal_energy_ratio` |
+| Sec. 2.7 | `k_B T / (μ h_p L²) = 1.6 × 10⁻²¹` at 25 °C for an energy unit of 2.5 J, with `k_B` from Physlib | `thermal_energy_ratio` |
 
 ## Hypotheses made explicit
 

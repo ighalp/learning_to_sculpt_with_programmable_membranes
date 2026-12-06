@@ -1,10 +1,11 @@
 name = "NematicShell"
 defaultTargets = ["NematicShell"]
 
+# Physlib brings Mathlib with it, at the version Physlib pins.
 [[require]]
-name = "mathlib"
-git = "https://github.com/leanprover-community/mathlib4.git"
-rev = "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+name = "physlib"
+git = "https://github.com/leanprover-community/physlib.git"
+rev = "22985cd1281c320ebf6a3dc30a2032c5b55ae83d"
 
 [[lean_lib]]
 name = "NematicShell"

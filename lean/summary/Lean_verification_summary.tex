@@ -1,0 +1,145 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.9in]{geometry}
+\usepackage{fontspec}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs,tabularx,array}
+\usepackage{fancyvrb}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,urlcolor=blue,linkcolor=blue]{hyperref}
+\setmonofont{Menlo}[Scale=0.82]
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\fvset{fontsize=\footnotesize,frame=single,framesep=4pt,rulecolor=\color{gray}}
+\renewcommand{\arraystretch}{1.15}
+
+\title{\vspace{-1.5em}Machine-checked theory of\\
+\emph{Learning to Sculpt with Programmable Nematic Membranes}}
+\author{Summary of the Lean verification}
+\date{December 5, 2026}
+
+\begin{document}
+\maketitle
+\vspace{-1.5em}
+
+\section*{In brief}
+Every exact mathematical statement in the theory of the paper (Secs.~2 and 3.1 and
+Appendix~B) has been stated and proved in the Lean~4 proof assistant, with the Mathlib and Physlib libraries.
+The project contains 107 lemmas and theorems in seven files (about 2,000 lines). Lean accepts
+every proof, none uses \texttt{sorry} (an unproven placeholder), and every result depends only on
+Lean's three standard axioms. The work found no error in the mathematics of the paper. It found
+two leftover placeholder words in the manuscript (Sec.~\ref{sec:issue}).
+
+\section{Tools: Lean, Mathlib and Physlib}
+\textbf{Lean} is a programming language and proof assistant. A theorem is written as a precise
+statement with explicit hypotheses, and its proof is checked step by step by a small trusted
+kernel. A proof that Lean accepts is correct relative to the statement, independently of who or
+what wrote it. \textbf{Mathlib} is Lean's mathematical library (real analysis, linear algebra,
+calculus, integration, inner-product spaces), on which all proofs rest.
+
+\textbf{Physlib} (\href{https://physlib.io}{physlib.io}) is a Lean library for physics built on
+Mathlib. The project in \texttt{lean/} of the paper repository depends on Physlib, pinned to
+one commit, and receives Mathlib through it. Physlib contains no theory of elastic membranes,
+discrete shells or nematic elastomers, so most proofs rest on Mathlib. Its statistical
+mechanics enters in two places. The thermal scale uses Physlib's Boltzmann constant
+(\texttt{boltzmannConstant}). And the equilibrium of the wells is stated as a Physlib
+\texttt{CanonicalEnsemble} whose microstates are the wells, with free energies
+$F_I=U_I+\tfrac\Theta2\ln\det K_I$ at the temperature $k_BT=\Theta$: its Boltzmann probabilities
+$e^{-F_I/\Theta}/Z$ are the weights $e^{-U_I/\Theta}(\det K_I)^{-1/2}$ of the paper, normalized,
+and are proved stationary for the master equation with Kramers rates. Several of our results,
+such as the rigidity of discrete shells, are general and could become Physlib contributions.
+
+\section{How the verification was done}
+\begin{enumerate}\setlength{\itemsep}{1pt}
+\item \textbf{Extract the claims.} We read the theory of the paper and collected every
+statement that is mathematical rather than numerical or physical: inequalities, identities,
+derivatives, uniqueness, equivalences, and the logic of the storage and access arguments.
+\item \textbf{State them in Lean.} Each claim became a Lean theorem with its hypotheses written
+out. This step makes implicit assumptions visible (Sec.~\ref{sec:hyp}). The statements are what
+a reader must check against the paper; the proofs need no human checking.
+\item \textbf{Prove them.} The proofs were written with an AI assistant (Claude) and
+checked by Lean, iterating until Lean accepted each one.
+\item \textbf{Audit.} \texttt{\#print axioms} on every result confirms that no proof relies on
+an unproven assumption, and a fresh copy of the repository was built from scratch
+(\texttt{lake exe cache get \&\& lake build}) to confirm that the instructions reproduce it.
+\end{enumerate}
+
+Two statements as they appear in Lean. The membrane energy of Eq.~(2) vanishes only at the rest
+metric, for symmetric positive-definite $2\times2$ metrics $\bar G=\begin{psmallmatrix}a&b\\b&c\end{psmallmatrix}$,
+$G=\begin{psmallmatrix}p&q\\q&r\end{psmallmatrix}$:
+\begin{Verbatim}
+theorem membraneBracket_eq_zero_iff {a b c p q r : ℝ} (ha : 0 < a) (hDb : 0 < a * c - b ^ 2)
+    (hp : 0 < p) (hD : 0 < p * r - q ^ 2) :
+    membraneBracket !![a, b; b, c] !![p, q; q, r] = 0 ↔ !![p, q; q, r] = !![a, b; b, c]
+\end{Verbatim}
+A state $Y$ with every face at its rest metric and every hinge at its rest angle, on a mesh
+connected through hinges with nondegenerate faces, is the head $X$ moved by one proper rigid
+motion:
+\begin{Verbatim}
+theorem rigidity (S : Mesh Vtx Face Hinge) {X Y : Vtx → V3}
+    (hconn : ∀ f g, Relation.ReflTransGen S.Adj f g) (e₀ : Hinge)
+    (hr : ∀ e, S.AtRest X Y e) (hn : ∀ e, S.Nondeg X e) :
+    ∃ M : Motion, ∀ f k, M.apply (X (S.vert f k)) = Y (S.vert f k)
+\end{Verbatim}
+
+\section{What is verified}
+Equation numbers follow the compiled paper. The full list with lemma names is in
+\texttt{lean/VERIFICATION.md}.
+
+\begin{tabularx}{\linewidth}{@{}p{2.3cm}L@{}}
+\toprule
+Paper & Verified statement \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{Energies of the shell}}\\
+Eqs.~(1), (2) & $\det G_i=4A_i^2$. The membrane bracket $\operatorname{tr}(\bar G^{-1}G)+\det\bar G/\det G-3\ge0$, zero only for $G=\bar G$. \\
+Eq.~(3) & Exact form $4\cos^2(\bar\theta/2)\sin^2((\theta-\bar\theta)/2)/\cos^2(\theta/2)$ of the hinge energy, hence $\simeq k_e(\theta-\bar\theta)^2$ at any rest angle; zero only at $\theta=\bar\theta$. \\
+Eqs.~(4), (5), (7) & A face is admissible exactly when $\lambda^{\rm req}\le\lambda_{\rm s}$. The three-hinge example: each hinge passes alone, together they need $0.4\,I$ with trace $0.8>\tfrac12\ln3$. \\
+Eqs.~(9)--(13) & Sealing relation; $\partial H_g/\partial V=p_e-p_{\rm in}$ and $H_g\ge0$, zero only at $V_\star$; the steric barrier is nonnegative, has zero slope at $\hat d$ and diverges at contact; the activation runs from 0 to 1 and rises strictly. \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{Design and storage}}\\
+Eq.~(31), App.~B & The least-prestress problem has a unique solution, the closed form of App.~B; zero load gives zero prestress. Counts of head A. \\
+Sec.~3.1 & $H\ge0$, and $H=0$ exactly when every face, hinge, volume and contact is at rest. A design without prestress stores the head as a global minimum; any other state has higher energy (``failure of access, not of storage''). \\
+Sec.~3.1 & \textbf{Rigidity}: such a zero-energy state is the head up to a proper rigid motion. \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{Dynamics}}\\
+Eqs.~(14)--(18) & Dissipation at fixed activation; $\dot U=\partial_tU-\dot X^{\mathsf T}\Gamma\dot X$; $U(t)-U(0)=W_p-Q_d$, $Q_d\ge0$, $W_p=Q_d$ without prestress; $\dot X_m=-K^{-1}\nabla_X\partial_tU$. \\
+Eqs.~(19), (20) & Lag bound $|X-X_m|_\Gamma\le\sup|\dot X_m|_\Gamma/\rho_{\min}$. Adiabatic lag $-K^{-1}\Gamma\dot X_m$, with error at most $|K^{-1}\Gamma\dot X_m(0)|e^{-\rho_{\min}t}+\sup|\ddot X_m|/\rho_{\min}^2$; mode component $\Psi_k^{\mathsf T}\nabla\partial_tU/\rho_k^2$. \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{Noise and occupations}}\\
+Eqs.~(22)--(27) & $e^{-U/\Theta}$ is stationary (zero current); barrier rate; survival formula, including the change from time to activation; the master equation conserves probability; \textbf{the Kramers rates of Eq.~(24) satisfy detailed balance with the weights $e^{-U_I/\Theta}(\det K_I)^{-1/2}$}, so these are stationary, also as the canonical probabilities of a Physlib ensemble of wells; the jump map preserves probability; $k_BT/\mu h_pL^2=1.6\times10^{-21}$ with $k_B$ from Physlib. \\
+\bottomrule
+\end{tabularx}
+
+\section{Key proof ideas}
+\begin{itemize}\setlength{\itemsep}{1pt}
+\item \textbf{Exact certificates.} Inequalities become sums of squares, e.g.\
+$(\lambda_1^2+\lambda_2^2+(\lambda_1\lambda_2)^{-2}-3)s^2=(\lambda_1-\lambda_2)^2s^2+(s-1)^2(2s+1)$ with $s=\lambda_1\lambda_2$,
+and, for the matrix form, $a^2(T^2-4\det\bar G\det G)=(a(ar-cp)-2b(aq-bp))^2+4\det\bar G\,(aq-bp)^2$ with $T=\det\bar G\operatorname{tr}(\bar G^{-1}G)$.
+\item \textbf{Rigidity by propagation.} Congruent triangles are related by a rotation built from the frame $(u,p,u\times p)$ of a face. Across a hinge, equal face metrics and dihedral angle fix $p\cdot q$ and the triple product, so the rotation of one face places the apex of the next. Connectivity carries one motion to every face.
+\item \textbf{Comparison argument for the lag.} The squared lag cannot cross the curve $(|w_0|e^{-\rho t}+S/\rho)^2$, because on it the lag decreases faster than the curve; this gives both the lag bound and the adiabatic error.
+\item \textbf{Detailed balance.} $e^{-U_I/\Theta}(\det K_I)^{-1/2}k_{IJ}=\frac{|\rho_s|}{2\pi}\,e^{-U_s/\Theta}|\det K_s|^{-1/2}$ is symmetric in $I,J$.
+\end{itemize}
+
+\section{Hypotheses made explicit}\label{sec:hyp}
+Positive stretches, hinge angles in $(-\pi,\pi)$, nondegenerate faces; positive-definite metrics;
+for the lag results a frozen Hessian, rigid motions removed, and a shell that starts on the branch
+(true at the sphere); a differentiable branch with invertible Hessian; a cooling rate $\dot a\neq0$;
+a common saddle for $I\to J$ and $J\to I$. All are consistent with the paper.
+
+\section{What is not verified}
+The simulations and all results of Secs.~3.2--4; the physical models themselves (neo-Hookean and
+neoclassical laws, hinge calibration, the small-strain laminate model of Eqs.~(7), (8), the
+activation law, the ideal gas); results cited from the literature (existence of the branch by the
+implicit function theorem, the Eyring--Kramers formula); convergence of the master equation; and
+the material-constrained, nonconvex design problem.
+
+\section{Issue found in the manuscript}\label{sec:issue}
+Line 352 of the \texttt{.tex} file, in Sec.~2.7, contains the leftover placeholder words
+\texttt{E2BARRIER} and \texttt{AGITATION}, which print as literal text.
+
+\section*{Reproducing}
+\begin{Verbatim}[frame=none]
+curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh
+cd lean && lake exe cache get && lake build      # ends with "Build completed successfully"
+\end{Verbatim}
+\end{document}

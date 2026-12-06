@@ -59,7 +59,7 @@ Diffusion on Membranes* (I. Halperin).
   `code/figure_table5/hfig.py` crops for Fig. 2, is not stored: regenerate it
   with `python analyze.py` in `code/figure_table5/matched9600/` and place it
   there before running `hfig.py`.
-- `lean/` — machine-checked proofs, in Lean 4 with Mathlib, of the exact mathematical
+- `lean/` — machine-checked proofs, in Lean 4 with Mathlib and Physlib, of the exact mathematical
   statements in the theory of *Learning to Sculpt with Programmable Nematic Membranes*
   (`Shape_memory_closed_head_paper/`, Secs. 2 and 3.1, Appendix B). `lean/VERIFICATION.md`
   lists what is verified, equation by equation, and what is not.
@@ -75,7 +75,8 @@ code. To check them:
    curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh
    ```
 
-2. Download the prebuilt Mathlib library and build:
+2. Download the prebuilt Mathlib library and build (Lake also fetches Physlib and compiles the
+   parts of it that the proofs use):
 
    ```bash
    cd lean
@@ -84,7 +85,7 @@ code. To check them:
    ```
 
    The build succeeds, ending with `Build completed successfully`, only if Lean accepts every
-   proof. The Lean version (v4.36.0) and the Mathlib commit are pinned in `lean/lean-toolchain`
+   proof. The Lean version (v4.36.0) and the Physlib commit are pinned in `lean/lean-toolchain`
    and `lean/lakefile.toml`. A single file can be checked with
    `lake env lean NematicShell/Rigidity.lean`. See `lean/README.md` for details and
    `lean/VERIFICATION.md` for the list of verified statements.
