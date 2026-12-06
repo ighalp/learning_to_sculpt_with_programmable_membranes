@@ -41,13 +41,9 @@ calculus, integration, inner-product spaces), on which all proofs rest.
 Mathlib. The project in \texttt{lean/} of the paper repository depends on Physlib, pinned to
 one commit, and receives Mathlib through it. Physlib contains no theory of elastic membranes,
 discrete shells or nematic elastomers, so most proofs rest on Mathlib. Its statistical
-mechanics enters in two places. The thermal scale uses Physlib's Boltzmann constant
-(\texttt{boltzmannConstant}). And the equilibrium of the wells is stated as a Physlib
-\texttt{CanonicalEnsemble} whose microstates are the wells, with free energies
-$F_I=U_I+\tfrac\Theta2\ln\det K_I$ at the temperature $k_BT=\Theta$: its Boltzmann probabilities
-$e^{-F_I/\Theta}/Z$ are the weights $e^{-U_I/\Theta}(\det K_I)^{-1/2}$ of the paper, normalized,
-and are proved stationary for the master equation with Kramers rates. Several of our results,
-such as the rigidity of discrete shells, are general and could become Physlib contributions.
+mechanics enters the noise part of the theory, Sec.~2.7, through its Boltzmann constant and its
+canonical ensemble (Sec.~\ref{sec:physlib}). Several of our results, such as the rigidity of
+discrete shells, are general and could become Physlib contributions.
 
 \section{How the verification was done}
 \begin{enumerate}\setlength{\itemsep}{1pt}
@@ -55,7 +51,7 @@ such as the rigidity of discrete shells, are general and could become Physlib co
 statement that is mathematical rather than numerical or physical: inequalities, identities,
 derivatives, uniqueness, equivalences, and the logic of the storage and access arguments.
 \item \textbf{State them in Lean.} Each claim became a Lean theorem with its hypotheses written
-out. This step makes implicit assumptions visible (Sec.~\ref{sec:hyp}). The statements are what
+out, using Physlib's definitions where they exist (temperature, $k_B$, canonical ensemble). This step makes implicit assumptions visible (Sec.~\ref{sec:hyp}). The statements are what
 a reader must check against the paper; the proofs need no human checking.
 \item \textbf{Prove them.} The proofs were written with an AI assistant (Claude) and
 checked by Lean, iterating until Lean accepted each one.
@@ -80,6 +76,39 @@ theorem rigidity (S : Mesh Vtx Face Hinge) {X Y : Vtx → V3}
     (hconn : ∀ f g, Relation.ReflTransGen S.Adj f g) (e₀ : Hinge)
     (hr : ∀ e, S.AtRest X Y e) (hn : ∀ e, S.Nondeg X e) :
     ∃ M : Motion, ∀ f k, M.apply (X (S.vert f k)) = Y (S.vert f k)
+\end{Verbatim}
+
+\subsection*{Physlib in the proofs}\label{sec:physlib}
+Physlib defines a \texttt{CanonicalEnsemble} by the energies of its microstates, a
+\texttt{Temperature} $T$ with $\beta=1/k_BT$, and the Boltzmann probability
+$p_i=e^{-\beta E_i}/Z$. We take the metastable wells of the energy landscape as microstates, with
+the free energies $F_I=U_I+\tfrac\Theta2\ln\det K_I$ (the second term is the entropy of the
+harmonic fluctuations in a well), at the temperature with $k_BT=\Theta$:
+\begin{Verbatim}
+noncomputable def wellEnsemble (U DK : ι → ℝ) (Θ : ℝ) : CanonicalEnsemble ι where
+  energy I := U I + Θ / 2 * log (DK I)
+  dof := 0
+  energy_measurable := .of_discrete
+  μ := MeasureTheory.Measure.count
+\end{Verbatim}
+The lemma \texttt{exp\_wellEnergy} proves $e^{-\beta F_I}=e^{-U_I/\Theta}(\det K_I)^{-1/2}$, the
+equilibrium weight named in the paper, so Physlib's probabilities are these weights normalized.
+The theorem then states that they are stationary for the master equation, Eq.~(26), with the
+Eyring--Kramers rates of Eq.~(24), whenever the saddle between wells $I$ and $J$ is the saddle
+between $J$ and $I$:
+\begin{Verbatim}
+theorem wellEnsemble_probability_stationary {ρs Ds Us : ι → ι → ℝ} {DK : ι → ℝ} (U : ι → ℝ)
+    {Θ : ℝ} (hΘ : 0 < Θ) (hρ : ∀ I J, ρs I J = ρs J I) (hD : ∀ I J, Ds I J = Ds J I)
+    (hU : ∀ I J, Us I J = Us J I) (hDK : ∀ I, 0 < DK I) (kB : BoltzmannConstant) (I : ι) :
+    masterRHS (kramersRate ρs Ds Us DK U Θ)
+      ((wellEnsemble U DK Θ).probability kB (noiseTemperature kB Θ)) I = 0
+\end{Verbatim}
+The statement holds for any value of $k_B$, since only $\Theta=k_BT$ enters. The thermal scale
+of Sec.~2.7 uses the SI value of $k_B$ from Physlib:
+\begin{Verbatim}
+lemma thermal_energy_ratio :
+    (1.6e-21 : ℝ) ≤ (boltzmannConstant SI : ℝ) * 298.15 / 2.5 ∧
+      (boltzmannConstant SI : ℝ) * 298.15 / 2.5 < (1.7e-21 : ℝ)
 \end{Verbatim}
 
 \section{What is verified}
@@ -117,7 +146,8 @@ $(\lambda_1^2+\lambda_2^2+(\lambda_1\lambda_2)^{-2}-3)s^2=(\lambda_1-\lambda_2)^
 and, for the matrix form, $a^2(T^2-4\det\bar G\det G)=(a(ar-cp)-2b(aq-bp))^2+4\det\bar G\,(aq-bp)^2$ with $T=\det\bar G\operatorname{tr}(\bar G^{-1}G)$.
 \item \textbf{Rigidity by propagation.} Congruent triangles are related by a rotation built from the frame $(u,p,u\times p)$ of a face. Across a hinge, equal face metrics and dihedral angle fix $p\cdot q$ and the triple product, so the rotation of one face places the apex of the next. Connectivity carries one motion to every face.
 \item \textbf{Comparison argument for the lag.} The squared lag cannot cross the curve $(|w_0|e^{-\rho t}+S/\rho)^2$, because on it the lag decreases faster than the curve; this gives both the lag bound and the adiabatic error.
-\item \textbf{Detailed balance.} $e^{-U_I/\Theta}(\det K_I)^{-1/2}k_{IJ}=\frac{|\rho_s|}{2\pi}\,e^{-U_s/\Theta}|\det K_s|^{-1/2}$ is symmetric in $I,J$.
+\item \textbf{Detailed balance.} $e^{-U_I/\Theta}(\det K_I)^{-1/2}k_{IJ}=\frac{|\rho_s|}{2\pi}\,e^{-U_s/\Theta}|\det K_s|^{-1/2}$ is symmetric in $I,J$. In Physlib's ensemble of wells the same identity holds after dividing
+by the partition function $Z$, which gives stationarity of the canonical probabilities.
 \end{itemize}
 
 \section{Hypotheses made explicit}\label{sec:hyp}
